@@ -54,8 +54,8 @@ impl Fft {
     /// `X[k] = Σ x[n]·e^{∓2πi·kn/N}` (minus sign unless `inverse`), unnormalised.
     pub fn run(&self, re: &mut [f32], im: &mut [f32], inverse: bool) {
         let n = self.n;
-        for i in 0..n {
-            let j = self.rev[i] as usize;
+        for (i, &rev_i) in self.rev.iter().enumerate().take(n) {
+            let j = rev_i as usize;
             if i < j {
                 re.swap(i, j);
                 im.swap(i, j);
