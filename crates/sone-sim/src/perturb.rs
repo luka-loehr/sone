@@ -104,9 +104,9 @@ fn curve(e: &Example, _: &mut Rng) -> Option<Broken> {
         }
         // Start on the bar line at or before the fade's start.
         let start = full_until / 4 * 4;
-        for i in start..gone_from {
-            let w = (i - start) as f32 / (gone_from - start) as f32;
-            x.lanes[i][lane] = 10f32.powf(-24.0 * w / 20.0);
+        for (offset, row) in x.lanes[start..gone_from].iter_mut().enumerate() {
+            let w = offset as f32 / (gone_from - start) as f32;
+            row[lane] = 10f32.powf(-24.0 * w / 20.0);
         }
         changed = true;
     }
@@ -149,9 +149,9 @@ fn beat_hole(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let gone = ONE - 4 - rng.below(2) * 4;
     let mut x = e.clone();
     for lane in [A_DRUMS, A_BASS] {
-        for i in from..ONE {
-            let w = ((i - from) as f32 / (gone - from).max(1) as f32).min(1.0);
-            x.lanes[i][lane] = e.lanes[from][lane] * (1.0 - w);
+        for (offset, row) in x.lanes[from..ONE].iter_mut().enumerate() {
+            let w = (offset as f32 / (gone - from).max(1) as f32).min(1.0);
+            row[lane] = e.lanes[from][lane] * (1.0 - w);
         }
     }
     Some((x, vec![Issue::ABeatGoneBeforeOne, Issue::BeatHoleBeforeOne]))
@@ -166,8 +166,8 @@ fn tail(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let level = rng.range(0.6, 1.0) as f32;
     let mut x = e.clone();
     for lane in [A_DRUMS, A_BASS] {
-        for i in ONE.saturating_sub(4)..ONE {
-            x.lanes[i][lane] = x.lanes[i][lane].max(level);
+        for row in &mut x.lanes[ONE.saturating_sub(4)..ONE] {
+            row[lane] = row[lane].max(level);
         }
         for k in 0..len {
             if let Some(row) = x.lanes.get_mut(ONE + k) {
@@ -189,9 +189,9 @@ fn two_voices(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let from = both[rng.below(both.len() / 2)];
     let to = (from + 8 + rng.below(12)).min(ONE + 8);
     let mut x = e.clone();
-    for i in from..to {
-        x.lanes[i][A_VOICE] = 1.0;
-        x.lanes[i][B_VOICE] = 1.0;
+    for row in &mut x.lanes[from..to] {
+        row[A_VOICE] = 1.0;
+        row[B_VOICE] = 1.0;
     }
     Some((x, vec![Issue::TwoVoices]))
 }
@@ -207,9 +207,9 @@ fn two_melodies(e: &Example, rng: &mut Rng) -> Option<Broken> {
         return None;
     }
     let mut x = e.clone();
-    for i in from..ONE {
-        x.lanes[i][A_OTHER] = x.lanes[i][A_OTHER].max(0.85);
-        x.lanes[i][B_OTHER] = x.lanes[i][B_OTHER].max(0.85);
+    for row in &mut x.lanes[from..ONE] {
+        row[A_OTHER] = row[A_OTHER].max(0.85);
+        row[B_OTHER] = row[B_OTHER].max(0.85);
     }
     let mut issues = vec![Issue::TwoMelodies];
     if e.recipe == Recipe::VoiceOverBeat {
@@ -224,8 +224,8 @@ fn melody_at_once(e: &Example, _: &mut Rng) -> Option<Broken> {
         return None;
     }
     let mut x = e.clone();
-    for i in first..ONE {
-        x.lanes[i][B_OTHER] = if i == first { 0.5 } else { 1.0 };
+    for (offset, row) in x.lanes[first..ONE].iter_mut().enumerate() {
+        row[B_OTHER] = if offset == 0 { 0.5 } else { 1.0 };
     }
     Some((x, vec![Issue::BMelodyEntersAtOnce, Issue::BMelodyBeforeOne]))
 }
@@ -241,9 +241,9 @@ fn two_basses(e: &Example, rng: &mut Rng) -> Option<Broken> {
         return None;
     }
     let mut x = e.clone();
-    for i in from..ONE {
-        x.lanes[i][A_BASS] = 1.0;
-        x.lanes[i][B_BASS] = 1.0;
+    for row in &mut x.lanes[from..ONE] {
+        row[A_BASS] = 1.0;
+        row[B_BASS] = 1.0;
     }
     Some((x, vec![Issue::TwoBasses]))
 }

@@ -1678,10 +1678,7 @@ fn is_rising_buildup(sa: &Song<'_>, bar: usize) -> bool {
     let mix_post = 0.5 * (sa.level(bar, F_MIX) + sa.level(bar + 1, F_MIX));
     let drm_pre = 0.5 * (sa.level(bar - 2, F_DRUMS) + sa.level(bar - 1, F_DRUMS));
     let drm_post = 0.5 * (sa.level(bar, F_DRUMS) + sa.level(bar + 1, F_DRUMS));
-    if sa.carries(bar) && (mix_post - mix_pre > 2.8 || drm_post - drm_pre > 5.0) {
-        return true;
-    }
-    false
+    sa.carries(bar) && (mix_post - mix_pre > 2.8 || drm_post - drm_pre > 5.0)
 }
 
 /// The segments of a deck whose beat has to carry from `bed_from` to `bed_to`: the song's own bars

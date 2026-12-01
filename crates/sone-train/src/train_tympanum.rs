@@ -102,12 +102,10 @@ fn tensors<B: Backend>(b: TympanumBatch, mels: usize, device: &B::Device) -> Ten
 fn losses<B: Backend>(out: &TympanumOut<B>, t: &Tensors<B>, c: &TympanumLoss) -> Vec<Tensor<B, 1>> {
     let [n, frames, _] = out.frames.dims();
     let mut terms = Vec::new();
-    for h in 0..5 {
+    for (h, &pos_weight) in c.pos_weight.iter().enumerate().take(5) {
         let x = out.frames.clone().narrow(2, h, 1).reshape([n, frames]);
         let y = t.targets.clone().narrow(2, h, 1).reshape([n, frames]);
-        let per_song = bce_with_logits(x, y, c.pos_weight[h])
-            .mean_dim(1)
-            .reshape([n]);
+        let per_song = bce_with_logits(x, y, pos_weight).mean_dim(1).reshape([n]);
         let mask = t.head_mask.clone().narrow(1, h, 1).reshape([n]);
         terms.push((per_song * mask.clone()).sum() / (mask.sum() + 1e-6));
     }
