@@ -29,7 +29,9 @@ use sone_dsp::{SR, db_f32, db_f64, limiter, xcorr_lag};
 
 use deck::{Build, build_deck};
 pub use grid::{Grid, grid};
-pub use report::{Align, BarRow, DeckLanes, LanesForSite, MAX_DRIFT_MS, MAX_LAG_MS, Report, ShortTerm};
+pub use report::{
+    Align, BarRow, DeckLanes, LanesForSite, MAX_DRIFT_MS, MAX_LAG_MS, Report, ShortTerm,
+};
 pub use source::{BeatGrid, MemoryStems, StemSource};
 
 /// The rendered clip and what goes with it.
@@ -103,9 +105,18 @@ fn round1_f32(x: f32) -> f64 {
     f64::from((x * 10.0).round_ties_even() / 10.0)
 }
 
-pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &RenderOptions) -> anyhow::Result<Rendered> {
+pub fn render_with(
+    spec: &Spec,
+    a: &dyn StemSource,
+    b: &dyn StemSource,
+    opt: &RenderOptions,
+) -> anyhow::Result<Rendered> {
     let stretch = |x: &[[f32; 2]], ratio: f64| -> Vec<[f32; 2]> {
-        if (ratio - 1.0).abs() < 1e-5 { x.to_vec() } else { sone_dsp::stretch::Stretcher::with_method(ratio, opt.method).render_all(x) }
+        if (ratio - 1.0).abs() < 1e-5 {
+            x.to_vec()
+        } else {
+            sone_dsp::stretch::Stretcher::with_method(ratio, opt.method).render_all(x)
+        }
     };
     let ga = grid(a, spec.a.anchor_bar, 16, spec.a.beat_shift, spec.a.fit_bars)?;
     let gb = grid(b, spec.b.anchor_bar, 16, spec.b.beat_shift, spec.b.fit_bars)?;
@@ -123,7 +134,11 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
     t_a -= spec.a.anchor_u * bpb_a * beat_a;
     t_b -= spec.b.anchor_u * bpb_b * beat_b;
     // Output length per input length of B: one ruler bar of B lasts one ruler bar of A.
-    let ratio = if spec.no_sync { 1.0 } else { (bpb_a * beat_a) / (bpb_b * beat_b) };
+    let ratio = if spec.no_sync {
+        1.0
+    } else {
+        (bpb_a * beat_a) / (bpb_b * beat_b)
+    };
     if !(ratio.is_finite() && ratio > 0.0 && t_a.is_finite() && t_b.is_finite()) {
         bail!("no usable grid (ratio {ratio})");
     }
@@ -139,12 +154,39 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
     // Deck A in its own time = output time, with 4 bars for the echo and reverb tails.
     let deck_a = build_deck(a, t_a, beat_a, &spec.a, u0, a_end + 4.0, Build::default());
     let drums_only: &[Stem] = &[Stem::Drums];
-    let raw_drums = |segments: bool| Build { only: Some(drums_only), raw: true, segments };
+    let raw_drums = |segments: bool| Build {
+        only: Some(drums_only),
+        raw: true,
+        segments,
+    };
     let mut nudge = spec.b.nudge_ms / 1000.0;
     // Both songs' drums over the align windows (A's, and B's stretched to A's tempo), as mono.
-    let drums_pair = |pairs: &sone_core::AlignPairs, t_b: f64, beat_b: f64, ratio: f64, nudge: f64| -> (Vec<f32>, Vec<f32>) {
-        let ad = build_deck(a, t_a, beat_a, &spec.a, pairs.a[0], pairs.a[1], raw_drums(false)).total;
-        let bd = build_deck(b, t_b + nudge, beat_b, &spec.b, pairs.b[0], pairs.b[1], raw_drums(false)).total;
+    let drums_pair = |pairs: &sone_core::AlignPairs,
+                      t_b: f64,
+                      beat_b: f64,
+                      ratio: f64,
+                      nudge: f64|
+     -> (Vec<f32>, Vec<f32>) {
+        let ad = build_deck(
+            a,
+            t_a,
+            beat_a,
+            &spec.a,
+            pairs.a[0],
+            pairs.a[1],
+            raw_drums(false),
+        )
+        .total;
+        let bd = build_deck(
+            b,
+            t_b + nudge,
+            beat_b,
+            &spec.b,
+            pairs.b[0],
+            pairs.b[1],
+            raw_drums(false),
+        )
+        .total;
         let bd = stretch(&bd, ratio);
         let m = ad.len().min(bd.len());
         (mono(&ad[..m]), mono(&bd[..m]))
@@ -152,28 +194,49 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
     // Up to three rounds within ±45 ms; a peak at the edge of the search is no answer (hi-hats on
     // the off-sixteenths make one there). (The lab's renderer searched ±40 ms and moved at most
     // 30 ms; for the transitions it built the result is the same.)
-    let align = |pairs: &sone_core::AlignPairs, t_b: f64, beat_b: f64, ratio: f64, mut nudge: f64| -> f64 {
-        for _ in 0..3 {
-            let (am, bm) = drums_pair(pairs, t_b, beat_b, ratio, nudge);
-            let (lag, sharp) = xcorr_lag(&am, &bm, 45.0, 32);
-            if lag.abs() < 0.4 || lag.abs() > 43.0 || sharp < 2.0 {
-                break;
+    let align =
+        |pairs: &sone_core::AlignPairs, t_b: f64, beat_b: f64, ratio: f64, mut nudge: f64| -> f64 {
+            for _ in 0..3 {
+                let (am, bm) = drums_pair(pairs, t_b, beat_b, ratio, nudge);
+                let (lag, sharp) = xcorr_lag(&am, &bm, 45.0, 32);
+                if lag.abs() < 0.4 || lag.abs() > 43.0 || sharp < 2.0 {
+                    break;
+                }
+                // B early by `lag`: read B that much earlier in its own time.
+                nudge -= lag / 1000.0 / ratio;
             }
-            // B early by `lag`: read B that much earlier in its own time.
-            nudge -= lag / 1000.0 / ratio;
-        }
-        nudge
-    };
+            nudge
+        };
     if let Some(v) = opt.nudge_s {
         nudge = v;
-    } else if let Some(pairs) = spec.align_pairs.as_ref().filter(|_| spec.b.auto_nudge && !spec.no_sync) {
+    } else if let Some(pairs) = spec
+        .align_pairs
+        .as_ref()
+        .filter(|_| spec.b.auto_nudge && !spec.no_sync)
+    {
         nudge = align(pairs, t_b, beat_b, ratio, nudge);
     }
     // B's deck ruler: in sync it is the clip's ruler; without sync B counts its own bars from start_u on.
-    let start_u = if spec.no_sync { spec.b.start_u.unwrap_or(b_from) } else { b_from };
-    let native_per_bar = if spec.no_sync { bpb_b * beat_b * SR } else { bar / ratio };
+    let start_u = if spec.no_sync {
+        spec.b.start_u.unwrap_or(b_from)
+    } else {
+        b_from
+    };
+    let native_per_bar = if spec.no_sync {
+        bpb_b * beat_b * SR
+    } else {
+        bar / ratio
+    };
     let b_to = b_from + (u1 - start_u) * bar / (native_per_bar * ratio);
-    let deck_b = build_deck(b, t_b + nudge, beat_b, &spec.b, b_from, b_to, Build::default());
+    let deck_b = build_deck(
+        b,
+        t_b + nudge,
+        beat_b,
+        &spec.b,
+        b_from,
+        b_to,
+        Build::default(),
+    );
     let b_out = match &opt.stretched_b {
         Some(v) => v.clone(),
         None => stretch(&deck_b.total, ratio),
@@ -218,14 +281,42 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
     // Beat alignment on the raw drum stems where both decks' sources have drums.
     let (am, bm) = if let Some(pairs) = &spec.align_pairs {
         // Bars of A against other bars of B (same length on the ruler), e.g. where both have their full beat.
-        let ad = build_deck(a, t_a, beat_a, &spec.a, pairs.a[0], pairs.a[1], raw_drums(false)).total;
-        let bd = stretch(&build_deck(b, t_b + nudge, beat_b, &spec.b, pairs.b[0], pairs.b[1], raw_drums(false)).total, ratio);
+        let ad = build_deck(
+            a,
+            t_a,
+            beat_a,
+            &spec.a,
+            pairs.a[0],
+            pairs.a[1],
+            raw_drums(false),
+        )
+        .total;
+        let bd = stretch(
+            &build_deck(
+                b,
+                t_b + nudge,
+                beat_b,
+                &spec.b,
+                pairs.b[0],
+                pairs.b[1],
+                raw_drums(false),
+            )
+            .total,
+            ratio,
+        );
         let m = ad.len().min(bd.len());
         (mono(&ad[..m]), mono(&bd[..m]))
     } else {
-        let (lo_u, hi_u) = if spec.no_sync { (b_from, b_from + 2.0) } else { (b_from.max(-8.0), a_end.min(8.0)) };
+        let (lo_u, hi_u) = if spec.no_sync {
+            (b_from, b_from + 2.0)
+        } else {
+            (b_from.max(-8.0), a_end.min(8.0))
+        };
         let ad = build_deck(a, t_a, beat_a, &spec.a, lo_u, hi_u, raw_drums(true)).total;
-        let bd = stretch(&build_deck(b, t_b + nudge, beat_b, &spec.b, lo_u, hi_u, raw_drums(true)).total, ratio);
+        let bd = stretch(
+            &build_deck(b, t_b + nudge, beat_b, &spec.b, lo_u, hi_u, raw_drums(true)).total,
+            ratio,
+        );
         let m = ad.len().min(bd.len());
         (mono(&ad[..m]), mono(&bd[..m]))
     };
@@ -241,7 +332,11 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
     // Bus: short-term loudness (3 s, 100 Hz high-pass), measured.
     let win = (3.0 * SR) as usize;
     let kw = butter(2, Band::Highpass(100.0), SR).filter_f32(&mono(&mix));
-    let p = uniform_filter1d(&kw.iter().map(|v| v * v).collect::<Vec<_>>(), win, Edge::Nearest);
+    let p = uniform_filter1d(
+        &kw.iter().map(|v| v * v).collect::<Vec<_>>(),
+        win,
+        Edge::Nearest,
+    );
     let st: Vec<f64> = p.iter().map(|v| 10.0 * (v + 1e-10).log10()).collect();
     let first = ((spec.first_event - u0) * bar) as usize;
     let ref_a = median(&st[..first.min(st.len())]);
@@ -251,24 +346,41 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
         min: round_to(inner.iter().copied().fold(f64::INFINITY, f64::min), 2),
         max: round_to(inner.iter().copied().fold(f64::NEG_INFINITY, f64::max), 2),
     };
-    let mix_unlimited = if opt.keep_signals { Some(mix.clone()) } else { None };
+    let mix_unlimited = if opt.keep_signals {
+        Some(mix.clone())
+    } else {
+        None
+    };
     let (mix, gr) = limiter(&mix, 0.89);
 
     // Meter bridge per bar: every stem after its fader, the decks, the sum and its bands.
     let mut a_full = vec![[0.0f32; 2]; n];
     for (o, v) in a_full[..na].iter_mut().zip(&deck_a.total) {
-        *o = [(f64::from(v[0]) * g_a) as f32, (f64::from(v[1]) * g_a) as f32];
+        *o = [
+            (f64::from(v[0]) * g_a) as f32,
+            (f64::from(v[1]) * g_a) as f32,
+        ];
     }
     let mut b_full = vec![[0.0f32; 2]; n];
     for (o, v) in b_full[ob..ob + nb].iter_mut().zip(&b_out) {
-        *o = [(f64::from(v[0]) * g_b) as f32, (f64::from(v[1]) * g_b) as f32];
+        *o = [
+            (f64::from(v[0]) * g_b) as f32,
+            (f64::from(v[1]) * g_b) as f32,
+        ];
     }
     let mono_mix = mono(&mix);
     let lowb = butter(4, Band::Lowpass(150.0), SR).filter_f32(&mono_mix);
     let highb = butter(4, Band::Highpass(4000.0), SR).filter_f32(&mono_mix);
     let stem_db = |part: &[f32], lo: usize, hi: usize, g: f64| -> f64 {
-        let v: Vec<f64> = part[lo.min(part.len())..hi.min(part.len())].iter().map(|&x| f64::from(x) * g).collect();
-        if v.is_empty() { -100.0 } else { round_to(db_f64(&v), 1) }
+        let v: Vec<f64> = part[lo.min(part.len())..hi.min(part.len())]
+            .iter()
+            .map(|&x| f64::from(x) * g)
+            .collect();
+        if v.is_empty() {
+            -100.0
+        } else {
+            round_to(db_f64(&v), 1)
+        }
     };
     for k in 0..(u1 - u0) as i64 {
         let i0 = (k as f64 * bar) as usize;
@@ -288,9 +400,17 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
         let j1 = ((uu + 1.0 - start_u) * bar / ratio) as i64;
         for stem in Stem::ALL {
             let pa = &deck_a.parts[&stem];
-            let va = if i0 < pa.len() { stem_db(pa, i0, i1, g_a) } else { -100.0 };
+            let va = if i0 < pa.len() {
+                stem_db(pa, i0, i1, g_a)
+            } else {
+                -100.0
+            };
             let pb = &deck_b.parts[&stem];
-            let vb = if j1 > 0 { stem_db(pb, j0.max(0) as usize, j1.max(0) as usize, g_b) } else { -100.0 };
+            let vb = if j1 > 0 {
+                stem_db(pb, j0.max(0) as usize, j1.max(0) as usize, g_b)
+            } else {
+                -100.0
+            };
             row.set(stem, va, vb);
         }
         report.bars.push(row);
@@ -301,7 +421,18 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
     let step_a = ((bar / 16.0) as usize).max(1);
     let step_b = ((bpb_b * beat_b * SR / 16.0) as usize).max(1);
     let sample = |lanes: &BTreeMap<Stem, Vec<f32>>, step: usize| -> BTreeMap<Stem, Vec<f64>> {
-        lanes.iter().map(|(k, g)| (*k, g.iter().step_by(step).map(|&v| round_to(f64::from(v), 3)).collect())).collect()
+        lanes
+            .iter()
+            .map(|(k, g)| {
+                (
+                    *k,
+                    g.iter()
+                        .step_by(step)
+                        .map(|&v| round_to(f64::from(v), 3))
+                        .collect(),
+                )
+            })
+            .collect()
     };
     let lanes = LanesForSite {
         id: spec.id.clone(),
@@ -309,25 +440,58 @@ pub fn render_with(spec: &Spec, a: &dyn StemSource, b: &dyn StemSource, opt: &Re
         bar_s: bpb_a * beat_a,
         seconds: n as f64 / SR,
         report: report.clone(),
-        a: DeckLanes { u0: deck_a.u.first().copied().unwrap_or(u0), step_bars: step_a as f64 / bar, gain: sample(&deck_a.lanes, step_a) },
-        b: DeckLanes { u0: start_u, step_bars: step_b as f64 * ratio / bar, gain: sample(&deck_b.lanes, step_b) },
+        a: DeckLanes {
+            u0: deck_a.u.first().copied().unwrap_or(u0),
+            step_bars: step_a as f64 / bar,
+            gain: sample(&deck_a.lanes, step_a),
+        },
+        b: DeckLanes {
+            u0: start_u,
+            step_bars: step_b as f64 * ratio / bar,
+            gain: sample(&deck_b.lanes, step_b),
+        },
     };
     let signals = opt.keep_signals.then(|| Signals {
         deck_a: deck_a.total.clone(),
         deck_b: deck_b.total.clone(),
         deck_b_stretched: b_out.clone(),
         mix_unlimited: mix_unlimited.unwrap_or_default(),
-        grid_a: Grid { t: t_a, beat: beat_a, shift: ga.shift },
-        grid_b: Grid { t: t_b, beat: beat_b, shift: gb.shift },
+        grid_a: Grid {
+            t: t_a,
+            beat: beat_a,
+            shift: ga.shift,
+        },
+        grid_b: Grid {
+            t: t_b,
+            beat: beat_b,
+            shift: gb.shift,
+        },
         nudge_s: nudge,
     });
-    Ok(Rendered { audio: mix, report, lanes, bar_s: bpb_a * beat_a, a_zero_s: t_a, b_zero_s: t_b + nudge, ratio, signals })
+    Ok(Rendered {
+        audio: mix,
+        report,
+        lanes,
+        bar_s: bpb_a * beat_a,
+        a_zero_s: t_a,
+        b_zero_s: t_b + nudge,
+        ratio,
+        signals,
+    })
 }
 
 /// The report's per-bar table as the reference tool prints it.
 pub fn meter_table(report: &Report) -> String {
-    let f = |v: f64| if v < -70.0 { "  -- ".to_string() } else { format!("{:5.0}", v) };
-    let mut s = String::from("   u |  A: voc  drm  bas  oth  sum |  B: voc  drm  bas  oth  sum |  mix   low  high\n");
+    let f = |v: f64| {
+        if v < -70.0 {
+            "  -- ".to_string()
+        } else {
+            format!("{:5.0}", v)
+        }
+    };
+    let mut s = String::from(
+        "   u |  A: voc  drm  bas  oth  sum |  B: voc  drm  bas  oth  sum |  mix   low  high\n",
+    );
     for b in &report.bars {
         s += &format!(
             "{:4} |    {}{}{}{}{} |    {}{}{}{}{} |{} {} {}\n",

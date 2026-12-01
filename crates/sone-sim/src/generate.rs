@@ -31,7 +31,13 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { data: "data".into(), out: "data/sim".into(), seed: 1, windows: 4, broken: 3 }
+        Self {
+            data: "data".into(),
+            out: "data/sim".into(),
+            seed: 1,
+            windows: 4,
+            broken: 3,
+        }
     }
 }
 
@@ -54,28 +60,45 @@ pub fn generate(opt: &Options) -> Result<BTreeMap<String, usize>> {
     std::fs::create_dir_all(&opt.out)?;
 
     let beats_dir = opt.data.join("analysis/beats");
-    let tables: Vec<BeatTable> = if beats_dir.is_dir() && std::fs::read_dir(&beats_dir)?.count() >= 2 {
-        let mut v = Vec::new();
-        let mut paths: Vec<_> = std::fs::read_dir(&beats_dir)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
-        paths.sort();
-        for p in paths {
-            v.push(BeatTable::load(&p).with_context(|| p.display().to_string())?);
-        }
-        eprintln!("{} songs from {}", v.len(), beats_dir.display());
-        v
-    } else {
-        let v = compat::load_dir(&opt.data.join("analysis/struct"), Some(&opt.data.join("analysis/keys.json")))?;
-        eprintln!("{} songs from the lab's per-bar analysis (no sixteenth notes, no chroma)", v.len());
-        v
-    };
-    let by_id: HashMap<String, BeatTable> = tables.iter().map(|t| (t.id.clone(), t.clone())).collect();
+    let tables: Vec<BeatTable> =
+        if beats_dir.is_dir() && std::fs::read_dir(&beats_dir)?.count() >= 2 {
+            let mut v = Vec::new();
+            let mut paths: Vec<_> = std::fs::read_dir(&beats_dir)?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .collect();
+            paths.sort();
+            for p in paths {
+                v.push(BeatTable::load(&p).with_context(|| p.display().to_string())?);
+            }
+            eprintln!("{} songs from {}", v.len(), beats_dir.display());
+            v
+        } else {
+            let v = compat::load_dir(
+                &opt.data.join("analysis/struct"),
+                Some(&opt.data.join("analysis/keys.json")),
+            )?;
+            eprintln!(
+                "{} songs from the lab's per-bar analysis (no sixteenth notes, no chroma)",
+                v.len()
+            );
+            v
+        };
+    let by_id: HashMap<String, BeatTable> =
+        tables.iter().map(|t| (t.id.clone(), t.clone())).collect();
 
     // Every fifth song (by id order) plays song A only in the validation set.
-    let val_songs: Vec<&str> = tables.iter().enumerate().filter(|(i, _)| i % 5 == 4).map(|(_, t)| t.id.as_str()).collect();
+    let val_songs: Vec<&str> = tables
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| i % 5 == 4)
+        .map(|(_, t)| t.id.as_str())
+        .collect();
     let mut rng = Rng::new(opt.seed);
     let (mut train, mut val): (Vec<Example>, Vec<Example>) = (Vec::new(), Vec::new());
     let mut stats: BTreeMap<String, usize> = BTreeMap::new();
-    let count = |k: &str, stats: &mut BTreeMap<String, usize>| *stats.entry(k.into()).or_default() += 1;
+    let count =
+        |k: &str, stats: &mut BTreeMap<String, usize>| *stats.entry(k.into()).or_default() += 1;
 
     for a in &tables {
         for b in &tables {
@@ -84,7 +107,12 @@ pub fn generate(opt: &Options) -> Result<BTreeMap<String, usize>> {
             }
             let pair = format!("{}-{}", &a.id[..6], &b.id[..6]);
             let fit = tempo::fit(a.bpm, b.bpm, 4.0);
-            let keys = sone_plan::keys::song_distance(&a.camelot, &a.camelot_alt, &b.camelot, &b.camelot_alt);
+            let keys = sone_plan::keys::song_distance(
+                &a.camelot,
+                &a.camelot_alt,
+                &b.camelot,
+                &b.camelot_alt,
+            );
             let mut goods: Vec<Example> = Vec::new();
             // A radio queue puts songs of the same beat next to each other, so those pairs get the
             // most examples; of the pairs that only allow the tempo-gap recipe a third is kept.
@@ -93,20 +121,58 @@ pub fn generate(opt: &Options) -> Result<BTreeMap<String, usize>> {
                 continue;
             }
             let windows = if fit.beat_on_beat() { opt.windows } else { 0 };
-            let mut plans: Vec<(String, PlanOptions)> = vec![("end".into(), PlanOptions::default())];
+            let mut plans: Vec<(String, PlanOptions)> =
+                vec![("end".into(), PlanOptions::default())];
             for w in 0..windows {
                 let at = a.duration * rng.range(0.3, 0.8);
-                plans.push((format!("w{w}"), PlanOptions { window: Some((at, at + 30.0)), lead_bars: if 8.0 * a.beat_s * f64::from(fit.bpb_a) > 22.0 { 4.0 } else { 8.0 }, ..PlanOptions::default() }));
+                plans.push((
+                    format!("w{w}"),
+                    PlanOptions {
+                        window: Some((at, at + 30.0)),
+                        lead_bars: if 8.0 * a.beat_s * f64::from(fit.bpb_a) > 22.0 {
+                            4.0
+                        } else {
+                            8.0
+                        },
+                        ..PlanOptions::default()
+                    },
+                ));
             }
             if rng.chance(0.5) {
-                plans.push(("talk".into(), PlanOptions { tts_seconds: Some(rng.range(3.5, 9.0)), ..PlanOptions::default() }));
+                plans.push((
+                    "talk".into(),
+                    PlanOptions {
+                        tts_seconds: Some(rng.range(3.5, 9.0)),
+                        ..PlanOptions::default()
+                    },
+                ));
             }
             for (tag, opt) in plans {
-                let Ok(p) = plan(a, b, &PlanOptions { id: format!("sim-{pair}-{tag}"), ..opt }) else {
+                let Ok(p) = plan(
+                    a,
+                    b,
+                    &PlanOptions {
+                        id: format!("sim-{pair}-{tag}"),
+                        ..opt
+                    },
+                ) else {
                     count("not_plannable", &mut stats);
                     continue;
                 };
-                let e = example_from_spec(&p.spec.id, &p.spec, a, b, p.recipe, p.fit.stretch_pct as f32, keys, Label { good: 1, issues: Vec::new(), source: "rules".into() });
+                let e = example_from_spec(
+                    &p.spec.id,
+                    &p.spec,
+                    a,
+                    b,
+                    p.recipe,
+                    p.fit.stretch_pct as f32,
+                    keys,
+                    Label {
+                        good: 1,
+                        issues: Vec::new(),
+                        source: "rules".into(),
+                    },
+                );
                 count(&format!("good_{:?}", p.recipe), &mut stats);
                 goods.push(e);
             }
@@ -122,29 +188,80 @@ pub fn generate(opt: &Options) -> Result<BTreeMap<String, usize>> {
                         for i in &issues {
                             count(&format!("issue_{i:?}"), &mut stats);
                         }
-                        e.label = Label { good: 0, issues, source: "perturbed".into() };
+                        e.label = Label {
+                            good: 0,
+                            issues,
+                            source: "perturbed".into(),
+                        };
                         all.push(e);
                         made += 1;
                     }
                 }
             }
             // Faults of the pair itself: what must not be layered, layered.
-            if keys >= 2 && fit.beat_on_beat() {
-                if let Ok(p) = plan(a, b, &PlanOptions { id: format!("sim-{pair}-clash"), force: Some(Recipe::VoiceOverBeat), ..PlanOptions::default() }) {
-                    let e = example_from_spec(&p.spec.id, &p.spec, a, b, p.recipe, p.fit.stretch_pct as f32, keys, Label { good: 0, issues: vec![Issue::KeyClashLayering], source: "perturbed".into() });
-                    count("issue_KeyClashLayering", &mut stats);
-                    all.push(e);
-                }
+            if keys >= 2
+                && fit.beat_on_beat()
+                && let Ok(p) = plan(
+                    a,
+                    b,
+                    &PlanOptions {
+                        id: format!("sim-{pair}-clash"),
+                        force: Some(Recipe::VoiceOverBeat),
+                        ..PlanOptions::default()
+                    },
+                )
+            {
+                let e = example_from_spec(
+                    &p.spec.id,
+                    &p.spec,
+                    a,
+                    b,
+                    p.recipe,
+                    p.fit.stretch_pct as f32,
+                    keys,
+                    Label {
+                        good: 0,
+                        issues: vec![Issue::KeyClashLayering],
+                        source: "perturbed".into(),
+                    },
+                );
+                count("issue_KeyClashLayering", &mut stats);
+                all.push(e);
             }
-            if matches!(fit.lock, Lock::TwoToThree | Lock::ThreeToTwo) {
-                if let Ok(p) = plan(a, b, &PlanOptions { id: format!("sim-{pair}-poly"), force: Some(Recipe::Sneak), ..PlanOptions::default() }) {
-                    let e = example_from_spec(&p.spec.id, &p.spec, a, b, p.recipe, p.fit.stretch_pct as f32, keys, Label { good: 0, issues: vec![Issue::PolyrhythmLayering, Issue::BDrumsBeforeOne], source: "perturbed".into() });
-                    count("issue_PolyrhythmLayering", &mut stats);
-                    all.push(e);
-                }
+            if matches!(fit.lock, Lock::TwoToThree | Lock::ThreeToTwo)
+                && let Ok(p) = plan(
+                    a,
+                    b,
+                    &PlanOptions {
+                        id: format!("sim-{pair}-poly"),
+                        force: Some(Recipe::Sneak),
+                        ..PlanOptions::default()
+                    },
+                )
+            {
+                let e = example_from_spec(
+                    &p.spec.id,
+                    &p.spec,
+                    a,
+                    b,
+                    p.recipe,
+                    p.fit.stretch_pct as f32,
+                    keys,
+                    Label {
+                        good: 0,
+                        issues: vec![Issue::PolyrhythmLayering, Issue::BDrumsBeforeOne],
+                        source: "perturbed".into(),
+                    },
+                );
+                count("issue_PolyrhythmLayering", &mut stats);
+                all.push(e);
             }
             all.extend(goods);
-            let target = if val_songs.contains(&a.id.as_str()) { &mut val } else { &mut train };
+            let target = if val_songs.contains(&a.id.as_str()) {
+                &mut val
+            } else {
+                &mut train
+            };
             target.extend(all);
         }
     }
@@ -172,9 +289,15 @@ pub fn generate(opt: &Options) -> Result<BTreeMap<String, usize>> {
     stats.insert("train".into(), n_train);
     stats.insert("val".into(), n_val);
     stats.insert("owner".into(), owner.len());
-    stats.insert("owner_good".into(), owner.iter().filter(|e| e.label.good == 1).count());
+    stats.insert(
+        "owner_good".into(),
+        owner.iter().filter(|e| e.label.good == 1).count(),
+    );
     stats.insert("songs".into(), tables.len());
     stats.insert("seed".into(), opt.seed as usize);
-    std::fs::write(opt.out.join("stats.json"), serde_json::to_string_pretty(&stats)?)?;
+    std::fs::write(
+        opt.out.join("stats.json"),
+        serde_json::to_string_pretty(&stats)?,
+    )?;
     Ok(stats)
 }

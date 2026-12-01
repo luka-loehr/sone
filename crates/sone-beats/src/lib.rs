@@ -45,7 +45,10 @@ impl BeatAnalysis {
     /// `(seconds, is_downbeat)` per beat, the form the Python reference's
     /// `.beats` files have.
     pub fn flagged(&self) -> Vec<(f64, bool)> {
-        self.beats.iter().map(|&b| (f64::from(b), self.downbeats.contains(&b))).collect()
+        self.beats
+            .iter()
+            .map(|&b| (f64::from(b), self.downbeats.contains(&b)))
+            .collect()
     }
 }
 
@@ -67,7 +70,10 @@ pub fn load_model_file(path: &std::path::Path) -> Result<BeatThis> {
 pub fn to_mono(audio: &[f32], channels: usize) -> Vec<f32> {
     match channels {
         0 | 1 => audio.to_vec(),
-        c => audio.chunks_exact(c).map(|f| f.iter().sum::<f32>() / c as f32).collect(),
+        c => audio
+            .chunks_exact(c)
+            .map(|f| f.iter().sum::<f32>() / c as f32)
+            .collect(),
     }
 }
 
@@ -86,7 +92,11 @@ pub fn analyze_with(model: &BeatThis, audio: &[f32], channels: usize) -> Result<
     let mut mono = Vec::with_capacity(SAMPLE_RATE as usize);
     for piece in audio.chunks(SAMPLE_RATE as usize * channels) {
         mono.clear();
-        mono.extend(piece.chunks_exact(channels).map(|f| f.iter().sum::<f32>() / channels as f32));
+        mono.extend(
+            piece
+                .chunks_exact(channels)
+                .map(|f| f.iter().sum::<f32>() / channels as f32),
+        );
         analyzer.push(&mono);
     }
     Ok(analyzer.finish(model))
@@ -95,7 +105,13 @@ pub fn analyze_with(model: &BeatThis, audio: &[f32], channels: usize) -> Result<
 /// Beats around one transition point ([`Focus`]): the network on the
 /// chunk(s) of the song's chunk grid that cover `options.net` around the
 /// point (`max_chunks` ≥ 1), else the fast grid fit ([`grid`]).
-pub fn track_focus(model: &BeatThis, audio: &[f32], channels: usize, focus: Focus, options: FocusOptions) -> Result<Vec<(f64, bool)>> {
+pub fn track_focus(
+    model: &BeatThis,
+    audio: &[f32],
+    channels: usize,
+    focus: Focus,
+    options: FocusOptions,
+) -> Result<Vec<(f64, bool)>> {
     let mono = to_mono(audio, channels);
     Ok(analyze_focus(&mono, SAMPLE_RATE, focus, options, model)?.flagged())
 }
@@ -103,14 +119,23 @@ pub fn track_focus(model: &BeatThis, audio: &[f32], channels: usize, focus: Focu
 /// Analyse a window of a song: `mono` is the song's audio from `offset_s`
 /// on. Every time in the result is from the start of the song. The loudness
 /// is the window's own.
-pub fn analyze_window(model: &BeatThis, mono: &[f32], sample_rate: u32, offset_s: f32) -> Result<BeatAnalysis> {
+pub fn analyze_window(
+    model: &BeatThis,
+    mono: &[f32],
+    sample_rate: u32,
+    offset_s: f32,
+) -> Result<BeatAnalysis> {
     let mut analyzer = Analyzer::new(sample_rate)?;
     analyzer.reserve_seconds(mono.len() as f32 / sample_rate as f32);
     for piece in mono.chunks(sample_rate as usize) {
         analyzer.push(piece);
     }
     let mut analysis = analyzer.finish(model);
-    for t in analysis.beats.iter_mut().chain(analysis.downbeats.iter_mut()) {
+    for t in analysis
+        .beats
+        .iter_mut()
+        .chain(analysis.downbeats.iter_mut())
+    {
         *t += offset_s;
     }
     analysis.full_start += offset_s;
@@ -120,7 +145,12 @@ pub fn analyze_window(model: &BeatThis, mono: &[f32], sample_rate: u32, offset_s
 }
 
 /// The whole song's loudness, the network on `window` only.
-pub fn analyze_net_window(model: &BeatThis, mono: &[f32], sample_rate: u32, window: NetWindow) -> Result<BeatAnalysis> {
+pub fn analyze_net_window(
+    model: &BeatThis,
+    mono: &[f32],
+    sample_rate: u32,
+    window: NetWindow,
+) -> Result<BeatAnalysis> {
     let mut analyzer = Analyzer::new(sample_rate)?;
     analyzer.reserve_seconds(mono.len() as f32 / sample_rate as f32);
     for piece in mono.chunks(sample_rate as usize) {
@@ -135,12 +165,21 @@ pub fn analyze_net_window(model: &BeatThis, mono: &[f32], sample_rate: u32, wind
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NetWindow {
-    Fixed { from_s: f32, to_s: f32 },
+    Fixed {
+        from_s: f32,
+        to_s: f32,
+    },
     /// `loud_end − before_s ..= loud_end + after_s` (the song's end: decode
     /// to the end for an exact `loud_end`).
-    AroundLoudEnd { before_s: f32, after_s: f32 },
+    AroundLoudEnd {
+        before_s: f32,
+        after_s: f32,
+    },
     /// `full_start − before_s ..= full_start + after_s` (the song's start).
-    AroundFullStart { before_s: f32, after_s: f32 },
+    AroundFullStart {
+        before_s: f32,
+        after_s: f32,
+    },
 }
 
 impl NetWindow {
@@ -149,8 +188,13 @@ impl NetWindow {
     pub fn span(&self, loudness: &LoudnessSummary) -> (f32, f32) {
         let (from, to) = match *self {
             Self::Fixed { from_s, to_s } => (from_s, to_s),
-            Self::AroundLoudEnd { before_s, after_s } => (loudness.loud_end - before_s, loudness.loud_end + after_s),
-            Self::AroundFullStart { before_s, after_s } => (loudness.full_start - before_s, loudness.full_start + after_s),
+            Self::AroundLoudEnd { before_s, after_s } => {
+                (loudness.loud_end - before_s, loudness.loud_end + after_s)
+            }
+            Self::AroundFullStart { before_s, after_s } => (
+                loudness.full_start - before_s,
+                loudness.full_start + after_s,
+            ),
         };
         (from.max(0.0), to.min(loudness.duration).max(from.max(0.0)))
     }
@@ -211,8 +255,20 @@ impl FocusOptions {
 
     pub fn default_for(focus: Focus) -> Self {
         match focus {
-            Focus::MixOut => Self { span: (-45.0, 3.0), net: (-30.0, -18.0), decode_to_s: f32::INFINITY, tail_s: 75.0, max_chunks: 0 },
-            Focus::Entry => Self { span: (-4.0, 32.0), net: (-2.0, 10.0), decode_to_s: 60.0, tail_s: f32::INFINITY, max_chunks: 0 },
+            Focus::MixOut => Self {
+                span: (-45.0, 3.0),
+                net: (-30.0, -18.0),
+                decode_to_s: f32::INFINITY,
+                tail_s: 75.0,
+                max_chunks: 0,
+            },
+            Focus::Entry => Self {
+                span: (-4.0, 32.0),
+                net: (-2.0, 10.0),
+                decode_to_s: 60.0,
+                tail_s: f32::INFINITY,
+                max_chunks: 0,
+            },
         }
     }
 }
@@ -246,7 +302,12 @@ impl FocusAnalyzer {
     }
 
     /// For audio that starts at song sample `start` (a decoded tail).
-    pub fn new_at(sample_rate: u32, focus: Focus, options: FocusOptions, start: u64) -> Result<Self> {
+    pub fn new_at(
+        sample_rate: u32,
+        focus: Focus,
+        options: FocusOptions,
+        start: u64,
+    ) -> Result<Self> {
         if sample_rate != 44_100 && sample_rate != 22_050 {
             bail!("track analysis supports 44.1 and 22.05 kHz, not {sample_rate} Hz");
         }
@@ -271,7 +332,10 @@ impl FocusAnalyzer {
         };
         self.loudness.push(loud);
         self.pushed += mono.len() as u64;
-        self.kept.extend(mono.iter().map(|&v| (v.clamp(-1.0, 1.0) * 32_767.0).round() as i16));
+        self.kept.extend(
+            mono.iter()
+                .map(|&v| (v.clamp(-1.0, 1.0) * 32_767.0).round() as i16),
+        );
         if self.focus == Focus::MixOut {
             let keep = (MIX_OUT_KEEP_S * u64::from(self.rate)) as usize;
             if self.kept.len() > keep + self.rate as usize * 5 {
@@ -288,7 +352,10 @@ impl FocusAnalyzer {
     /// the target region, so the beats and downbeats there are exactly what
     /// Beat This finds on the whole song, for the cost of one chunk.
     pub fn finish(self, model: &BeatThis) -> BeatAnalysis {
-        match (self.options.max_chunks > 0).then(|| self.aligned_chunks()).flatten() {
+        match (self.options.max_chunks > 0)
+            .then(|| self.aligned_chunks())
+            .flatten()
+        {
             Some(chunks) => self.finish_aligned(model, &chunks),
             None => self.finish_grid(model),
         }
@@ -310,7 +377,11 @@ impl FocusAnalyzer {
     /// Frames of the whole song's spectrogram (known once decoded to its
     /// end: the mix-out), else `None` (the head of a longer song).
     fn song_frames(&self) -> Option<i64> {
-        let n22 = if self.rate == 44_100 { self.pushed.div_ceil(2) } else { self.pushed };
+        let n22 = if self.rate == 44_100 {
+            self.pushed.div_ceil(2)
+        } else {
+            self.pushed
+        };
         (self.focus == Focus::MixOut).then(|| 1 + (n22 / 441) as i64)
     }
 
@@ -323,11 +394,17 @@ impl FocusAnalyzer {
             Focus::MixOut => loudness.loud_end,
             Focus::Entry => loudness.full_start,
         };
-        let target = (((key + self.options.net.0) * 50.0) as i64, ((key + self.options.net.1) * 50.0) as i64);
+        let target = (
+            ((key + self.options.net.0) * 50.0) as i64,
+            ((key + self.options.net.1) * 50.0) as i64,
+        );
         let len = self.song_frames();
         let starts: Vec<i64> = match len {
             Some(len) => beat_this::chunk_starts(len as usize),
-            None => (0..).map(|k| -6 + 1488 * k).take_while(|&s| s < target.1 + 2 * 1488).collect(),
+            None => (0..)
+                .map(|k| -6 + 1488 * k)
+                .take_while(|&s| s < target.1 + 2 * 1488)
+                .collect(),
         };
         let end = len.unwrap_or(i64::MAX);
         let hop = self.hop() as i64;
@@ -390,7 +467,8 @@ impl FocusAnalyzer {
         let a = a.div_euclid(hop) * hop + if a % hop == 0 { 0 } else { hop };
         let b = ((m1 + 50) * hop).min(self.pushed as i64);
         let slice_frame0 = a / hop;
-        let audio: Vec<f32> = self.kept[(a as u64 - self.kept_base) as usize..(b as u64 - self.kept_base) as usize]
+        let audio: Vec<f32> = self.kept
+            [(a as u64 - self.kept_base) as usize..(b as u64 - self.kept_base) as usize]
             .iter()
             .map(|&v| f32::from(v) / 32_767.0)
             .collect();
@@ -410,7 +488,10 @@ impl FocusAnalyzer {
             model.predict_chunk(&mut workspace, part, start - m0, &mut beat, &mut down);
         }
         let kept = (chunks[0].1.0, chunks[chunks.len() - 1].1.1);
-        let (ka, kb) = (((kept.0 - m0).max(0) as usize).min(frames), ((kept.1 - m0).max(0) as usize).min(frames));
+        let (ka, kb) = (
+            ((kept.0 - m0).max(0) as usize).min(frames),
+            ((kept.1 - m0).max(0) as usize).min(frames),
+        );
         let (beats, downs) = postprocess(&beat[ka..kb], &down[ka..kb]);
         let t0 = (m0 + ka as i64) as f32 / 50.0;
         #[cfg(not(target_arch = "wasm32"))]
@@ -433,15 +514,19 @@ impl FocusAnalyzer {
         };
         let kept_from = self.kept_base as f32 / rate;
         let kept_to = self.pushed as f32 / rate;
-        let span = ((key + self.options.span.0).max(kept_from), (key + self.options.span.1).min(kept_to));
+        let span = (
+            (key + self.options.span.0).max(kept_from),
+            (key + self.options.span.1).min(kept_to),
+        );
         // the onset envelope over the span only (from the kept audio), its
         // frames on the song's 20 ms grid
         let hop = u64::from(self.rate / 50);
-        let env_start = ((span.0 * rate) as u64 / hop * hop).max(self.kept_base.div_ceil(hop) * hop);
+        let env_start =
+            ((span.0 * rate) as u64 / hop * hop).max(self.kept_base.div_ceil(hop) * hop);
         let env_end = ((span.1 * rate) as u64).min(self.pushed);
         let mut onset = grid::OnsetEnvelope::new(self.rate);
-        let piece: Vec<f32> = self.kept
-            [(env_start - self.kept_base) as usize..(env_end.max(env_start) - self.kept_base) as usize]
+        let piece: Vec<f32> = self.kept[(env_start - self.kept_base) as usize
+            ..(env_end.max(env_start) - self.kept_base) as usize]
             .iter()
             .map(|&v| f32::from(v) / 32_767.0)
             .collect();
@@ -449,15 +534,25 @@ impl FocusAnalyzer {
         drop(piece);
         let env_t0 = env_start as f32 / rate;
         // the network's window, inside the kept audio
-        let mut net = ((key + self.options.net.0).max(kept_from), (key + self.options.net.1).min(kept_to));
+        let mut net = (
+            (key + self.options.net.0).max(kept_from),
+            (key + self.options.net.1).min(kept_to),
+        );
         if net.1 - net.0 < 4.0 {
-            net = (kept_from.max(kept_to - (self.options.net.1 - self.options.net.0)), kept_to);
+            net = (
+                kept_from.max(kept_to - (self.options.net.1 - self.options.net.0)),
+                kept_to,
+            );
         }
         let first = ((net.0 * rate) as u64 - self.kept_base) as usize;
-        let last = (((net.1 * rate) as u64).saturating_sub(self.kept_base) as usize).min(self.kept.len());
+        let last =
+            (((net.1 * rate) as u64).saturating_sub(self.kept_base) as usize).min(self.kept.len());
         let net_t0 = (self.kept_base + first as u64) as f32 / rate;
         let mut analyzer = Analyzer::new(self.rate).expect("a supported rate");
-        let audio: Vec<f32> = self.kept[first..last.max(first)].iter().map(|&v| f32::from(v) / 32_767.0).collect();
+        let audio: Vec<f32> = self.kept[first..last.max(first)]
+            .iter()
+            .map(|&v| f32::from(v) / 32_767.0)
+            .collect();
         drop(self.kept);
         analyzer.push(&audio);
         drop(audio);
@@ -466,9 +561,13 @@ impl FocusAnalyzer {
         let (net_beats, _) = postprocess(&beat, &down);
         let net_beats: Vec<f32> = net_beats.iter().map(|b| b + net_t0).collect();
         let sigmoid = |v: &f32| 1.0 / (1.0 + (-v).exp());
-        let (beat_p, down_p): (Vec<f32>, Vec<f32>) = (beat.iter().map(sigmoid).collect(), down.iter().map(sigmoid).collect());
+        let (beat_p, down_p): (Vec<f32>, Vec<f32>) = (
+            beat.iter().map(sigmoid).collect(),
+            down.iter().map(sigmoid).collect(),
+        );
         let env = &onset.values;
-        let mut period0 = grid::median_period(&net_beats).unwrap_or_else(|| grid::autocorrelation_period(env, env_t0, span));
+        let mut period0 = grid::median_period(&net_beats)
+            .unwrap_or_else(|| grid::autocorrelation_period(env, env_t0, span));
         // A short window sometimes hears double time (200+ BPM); no song of
         // the lab set is above 160 BPM: fold into 70–180 BPM, keeping the half
         // of the network's beats that carries the downbeats.
@@ -476,28 +575,50 @@ impl FocusAnalyzer {
         while period0 < 60.0 / 180.0 {
             period0 *= 2.0;
             let votes_at = |parity: usize| -> f32 {
-                net_beats.iter().skip(parity).step_by(2).map(|&b| grid::prob_at(&down_p, net_t0, b)).sum()
+                net_beats
+                    .iter()
+                    .skip(parity)
+                    .step_by(2)
+                    .map(|&b| grid::prob_at(&down_p, net_t0, b))
+                    .sum()
             };
             let parity = usize::from(votes_at(1) > votes_at(0));
             net_beats = net_beats.iter().skip(parity).step_by(2).copied().collect();
         }
-        let votes = grid::Votes { t0: net_t0, beat: &beat_p, down: &down_p };
+        let votes = grid::Votes {
+            t0: net_t0,
+            beat: &beat_p,
+            down: &down_p,
+        };
         let fitted = grid::fit_grid(env, env_t0, span, period0, &votes, &net_beats);
         #[cfg(not(target_arch = "wasm32"))]
         if std::env::var_os("ANALYSIS_DEBUG").is_some() {
-            eprintln!("net window {net:?} t0 {net_t0} beats {net_beats:?} period0 {period0} grid {fitted:?} span {span:?}");
+            eprintln!(
+                "net window {net:?} t0 {net_t0} beats {net_beats:?} period0 {period0} grid {fitted:?} span {span:?}"
+            );
         }
         loudness.with_beats(fitted.beats(span.0, span.1))
     }
 }
 
 /// [`FocusAnalyzer`] over a whole mono signal (offline).
-pub fn analyze_focus(mono: &[f32], sample_rate: u32, focus: Focus, options: FocusOptions, model: &BeatThis) -> Result<BeatAnalysis> {
+pub fn analyze_focus(
+    mono: &[f32],
+    sample_rate: u32,
+    focus: Focus,
+    options: FocusOptions,
+    model: &BeatThis,
+) -> Result<BeatAnalysis> {
     let options = options.with_room();
-    let limit = if options.decode_to_s.is_finite() { (options.decode_to_s * sample_rate as f32) as usize } else { usize::MAX };
+    let limit = if options.decode_to_s.is_finite() {
+        (options.decode_to_s * sample_rate as f32) as usize
+    } else {
+        usize::MAX
+    };
     let mono = &mono[..mono.len().min(limit)];
     let start = if focus == Focus::MixOut && options.tail_s.is_finite() {
-        mono.len().saturating_sub((options.tail_s * sample_rate as f32) as usize)
+        mono.len()
+            .saturating_sub((options.tail_s * sample_rate as f32) as usize)
     } else {
         0
     };
@@ -547,7 +668,11 @@ impl Analyzer {
         let mut analyzer = Self::new(sample_rate)?;
         let rate = f64::from(sample_rate);
         analyzer.from = (f64::from(from_s.max(0.0)) * rate) as u64;
-        analyzer.to = if to_s.is_finite() { (f64::from(to_s.max(0.0)) * rate) as u64 } else { u64::MAX };
+        analyzer.to = if to_s.is_finite() {
+            (f64::from(to_s.max(0.0)) * rate) as u64
+        } else {
+            u64::MAX
+        };
         analyzer.offset_s = (analyzer.from as f64 / rate) as f32;
         Ok(analyzer)
     }
@@ -556,7 +681,9 @@ impl Analyzer {
     /// reallocates, which in wasm would leave the old copy's memory behind).
     pub fn reserve_seconds(&mut self, seconds: f32) {
         let frames = (seconds.max(0.0) * FPS as f32) as usize + 2;
-        self.mel.out.reserve(frames.saturating_sub(self.mel.out.len() / N_MELS) * N_MELS);
+        self.mel
+            .out
+            .reserve(frames.saturating_sub(self.mel.out.len() / N_MELS) * N_MELS);
     }
 
     pub fn push(&mut self, mono: &[f32]) {
@@ -590,7 +717,11 @@ impl Analyzer {
     /// chunk by chunk ([`Prediction::step`]).
     /// Like [`Analyzer::into_prediction`], the network on `window` only
     /// (which must lie inside the analyzer's own window, if it has one).
-    pub fn into_prediction_window(self, model: &BeatThis, window: NetWindow) -> (Prediction<'_>, LoudnessSummary) {
+    pub fn into_prediction_window(
+        self,
+        model: &BeatThis,
+        window: NetWindow,
+    ) -> (Prediction<'_>, LoudnessSummary) {
         let offset_s = self.offset_s;
         let (mut prediction, loudness) = self.into_prediction(model);
         let (from_s, to_s) = window.span(&loudness);
@@ -651,14 +782,32 @@ impl<'a> Prediction<'a> {
         let len = mel.len() / N_MELS;
         // keep_first: the last chunk first, so earlier ones overwrite it
         let starts = beat_this::chunk_starts(len);
-        Self { model, mel, starts, step: 0, workspace: Workspace::default(), beat: vec![-1000.0; len], down: vec![-1000.0; len], offset_s: 0.0 }
+        Self {
+            model,
+            mel,
+            starts,
+            step: 0,
+            workspace: Workspace::default(),
+            beat: vec![-1000.0; len],
+            down: vec![-1000.0; len],
+            offset_s: 0.0,
+        }
     }
 
     /// Run the next step (in wasm about 0.1–0.4 s of CPU); false when all
     /// are done.
     pub fn step(&mut self) -> bool {
-        let Some(&start) = self.starts.last() else { return false };
-        self.model.chunk_step(&mut self.workspace, &self.mel, start, self.step, &mut self.beat, &mut self.down);
+        let Some(&start) = self.starts.last() else {
+            return false;
+        };
+        self.model.chunk_step(
+            &mut self.workspace,
+            &self.mel,
+            start,
+            self.step,
+            &mut self.beat,
+            &mut self.down,
+        );
         self.step += 1;
         if self.step == self.model.chunk_steps() {
             self.step = 0;
@@ -782,7 +931,16 @@ impl Loudness {
     fn new_at(sample_rate: u32, start: u64) -> Self {
         let window = sample_rate as usize / 10;
         let skip = (window - (start % window as u64) as usize) % window;
-        Self { window, energy: 0.0, count: 0, db: Vec::new(), samples: 0, sample_rate, start, skip }
+        Self {
+            window,
+            energy: 0.0,
+            count: 0,
+            db: Vec::new(),
+            samples: 0,
+            sample_rate,
+            start,
+            skip,
+        }
     }
 
     fn push(&mut self, mono: &[f32]) {
@@ -793,7 +951,8 @@ impl Loudness {
             self.energy += f64::from(s * s);
             self.count += 1;
             if self.count == self.window {
-                self.db.push((10.0 * (self.energy / self.window as f64 + 1e-12).log10()) as f32);
+                self.db
+                    .push((10.0 * (self.energy / self.window as f64 + 1e-12).log10()) as f32);
                 self.energy = 0.0;
                 self.count = 0;
             }
@@ -808,7 +967,10 @@ impl Loudness {
     fn summary_head(self) -> LoudnessSummary {
         const W4: usize = 40;
         let db: Vec<f64> = self.db.iter().map(|&d| f64::from(d)).collect();
-        let means: Vec<f64> = db.windows(W4).map(|w| w.iter().sum::<f64>() / W4 as f64).collect();
+        let means: Vec<f64> = db
+            .windows(W4)
+            .map(|w| w.iter().sum::<f64>() / W4 as f64)
+            .collect();
         let loudest = means.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let by_peak = means.iter().take(900).position(|&m| m > loudest - 5.0);
         let mut summary = self.summary();
@@ -822,13 +984,25 @@ impl Loudness {
     fn summary(self) -> LoudnessSummary {
         let rate = f64::from(self.sample_rate);
         // times below are relative to the first whole window, then shifted
-        let first = ((self.start + (self.window as u64 - self.start % self.window as u64) % self.window as u64) as f64 / rate) as f32;
+        let first = ((self.start
+            + (self.window as u64 - self.start % self.window as u64) % self.window as u64)
+            as f64
+            / rate) as f32;
         let end = ((self.start + self.samples) as f64 / rate) as f32;
         let duration = end - first;
         let db = &self.db;
-        let loud: Vec<f64> = db.iter().filter(|&&d| d > -40.0).map(|&d| f64::from(d)).collect();
-        let avg = if loud.is_empty() { -20.0 } else { loud.iter().sum::<f64>() / loud.len() as f64 };
-        let mean = |i: usize, w: usize| db[i..i + w].iter().map(|&d| f64::from(d)).sum::<f64>() / w as f64;
+        let loud: Vec<f64> = db
+            .iter()
+            .filter(|&&d| d > -40.0)
+            .map(|&d| f64::from(d))
+            .collect();
+        let avg = if loud.is_empty() {
+            -20.0
+        } else {
+            loud.iter().sum::<f64>() / loud.len() as f64
+        };
+        let mean =
+            |i: usize, w: usize| db[i..i + w].iter().map(|&d| f64::from(d)).sum::<f64>() / w as f64;
         const W1: usize = 10;
         const W4: usize = 40;
         let mut loud_end = duration;
@@ -838,16 +1012,25 @@ impl Loudness {
             loud_end = (i + W1) as f32 / 10.0;
         }
         let loud_start = if db.len() >= W1 {
-            (0..=db.len() - W1).find(|&i| mean(i, W1) > avg - 9.0).map_or(0.0, |i| i as f32 / 10.0)
+            (0..=db.len() - W1)
+                .find(|&i| mean(i, W1) > avg - 9.0)
+                .map_or(0.0, |i| i as f32 / 10.0)
         } else {
             0.0
         };
         let full_start = if db.len() >= W4 {
-            (0..=db.len() - W4).take(900).find(|&i| mean(i, W4) > avg - 3.0).map_or(loud_start, |i| i as f32 / 10.0)
+            (0..=db.len() - W4)
+                .take(900)
+                .find(|&i| mean(i, W4) > avg - 3.0)
+                .map_or(loud_start, |i| i as f32 / 10.0)
         } else {
             loud_start
         };
-        LoudnessSummary { full_start: first + full_start, loud_end: first + loud_end, duration: end }
+        LoudnessSummary {
+            full_start: first + full_start,
+            loud_end: first + loud_end,
+            duration: end,
+        }
     }
 }
 
@@ -860,7 +1043,13 @@ pub struct LoudnessSummary {
 
 impl LoudnessSummary {
     pub fn with_beats(self, (beats, downbeats): (Vec<f32>, Vec<f32>)) -> BeatAnalysis {
-        BeatAnalysis { beats, downbeats, full_start: self.full_start, loud_end: self.loud_end, duration: self.duration }
+        BeatAnalysis {
+            beats,
+            downbeats,
+            full_start: self.full_start,
+            loud_end: self.loud_end,
+            duration: self.duration,
+        }
     }
 }
 
@@ -888,7 +1077,13 @@ impl Decimator {
         for (i, r) in rev.iter_mut().enumerate() {
             *r = HALFBAND[TAPS - i];
         }
-        Self { buf: vec![0.0; TAPS], base: -(TAPS as i64), next: 0, len: 0, rev }
+        Self {
+            buf: vec![0.0; TAPS],
+            base: -(TAPS as i64),
+            next: 0,
+            len: 0,
+            rev,
+        }
     }
 
     fn push(&mut self, x: &[f32], out: &mut Vec<f32>) {
@@ -968,7 +1163,9 @@ struct MelFrontend {
 impl MelFrontend {
     fn new() -> Self {
         let window = (0..N_FFT)
-            .map(|n| (0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / N_FFT as f64).cos()) as f32)
+            .map(|n| {
+                (0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / N_FFT as f64).cos()) as f32
+            })
             .collect();
         Self {
             buf: Vec::new(),
@@ -1036,7 +1233,11 @@ impl MelFrontend {
         self.frame = frame;
         let norm = 1.0 / (N_FFT as f32).sqrt();
         for (lo, weights) in &self.filters {
-            let e: f32 = weights.iter().zip(&spectrum[*lo..]).map(|(w, m)| w * m).sum();
+            let e: f32 = weights
+                .iter()
+                .zip(&spectrum[*lo..])
+                .map(|(w, m)| w * m)
+                .sum();
             self.out.push((1000.0 * e * norm).ln_1p());
         }
         self.next += 1;
@@ -1050,19 +1251,29 @@ fn mel_filters() -> Vec<(usize, Vec<f32>)> {
         let (f_sp, min_log_hz) = (200.0 / 3.0, 1000.0);
         let min_log_mel = min_log_hz / f_sp;
         let logstep = 6.4f64.ln() / 27.0;
-        if f >= min_log_hz { min_log_mel + (f / min_log_hz).ln() / logstep } else { f / f_sp }
+        if f >= min_log_hz {
+            min_log_mel + (f / min_log_hz).ln() / logstep
+        } else {
+            f / f_sp
+        }
     }
     fn mel_to_hz(m: f64) -> f64 {
         let (f_sp, min_log_hz) = (200.0 / 3.0, 1000.0);
         let min_log_mel = min_log_hz / f_sp;
         let logstep = 6.4f64.ln() / 27.0;
-        if m >= min_log_mel { min_log_hz * (logstep * (m - min_log_mel)).exp() } else { f_sp * m }
+        if m >= min_log_mel {
+            min_log_hz * (logstep * (m - min_log_mel)).exp()
+        } else {
+            f_sp * m
+        }
     }
     let (m_min, m_max) = (hz_to_mel(30.0), hz_to_mel(11_000.0));
     let f_pts: Vec<f64> = (0..N_MELS + 2)
         .map(|i| mel_to_hz(m_min + (m_max - m_min) * i as f64 / (N_MELS + 1) as f64))
         .collect();
-    let freqs: Vec<f64> = (0..BINS).map(|k| 11_025.0 * k as f64 / (BINS - 1) as f64).collect();
+    let freqs: Vec<f64> = (0..BINS)
+        .map(|k| 11_025.0 * k as f64 / (BINS - 1) as f64)
+        .collect();
     (0..N_MELS)
         .map(|m| {
             let weights: Vec<f32> = freqs
@@ -1098,7 +1309,14 @@ impl Fft {
                 (a.cos() as f32, a.sin() as f32)
             })
             .unzip();
-        Self { n, cos, sin, re: vec![0.0; n], im: vec![0.0; n], mag: vec![0.0; n / 2 + 1] }
+        Self {
+            n,
+            cos,
+            sin,
+            re: vec![0.0; n],
+            im: vec![0.0; n],
+            mag: vec![0.0; n / 2 + 1],
+        }
     }
 
     fn magnitudes(&mut self, x: &[f32]) -> &[f32] {
@@ -1219,7 +1437,11 @@ pub fn f_measure(reference: &[f64], estimate: &[f64], window: f64) -> f64 {
     }
     let p = hits as f64 / estimate.len() as f64;
     let r = hits as f64 / reference.len() as f64;
-    if p + r == 0.0 { 0.0 } else { 2.0 * p * r / (p + r) }
+    if p + r == 0.0 {
+        0.0
+    } else {
+        2.0 * p * r / (p + r)
+    }
 }
 
 #[cfg(test)]
@@ -1254,8 +1476,6 @@ mod tests {
         (x, beats)
     }
 
-
-
     #[test]
     fn streaming_matches_one_piece() {
         let (x, _) = click_track(100.0, 7.0);
@@ -1280,7 +1500,13 @@ mod tests {
         let mut x = Vec::new();
         for i in 0..80 * sr {
             let t = i as f32 / sr as f32;
-            let amp = if t < 10.0 { 0.03 } else if t < 70.0 { 1.0 } else { (1.0 - (t - 70.0) / 10.0).max(0.0).powi(4) };
+            let amp = if t < 10.0 {
+                0.03
+            } else if t < 70.0 {
+                1.0
+            } else {
+                (1.0 - (t - 70.0) / 10.0).max(0.0).powi(4)
+            };
             x.push(amp * (2.0 * std::f32::consts::PI * 440.0 * t).sin());
         }
         let mut l = Loudness::new(44_100);

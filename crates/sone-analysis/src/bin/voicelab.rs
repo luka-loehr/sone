@@ -9,11 +9,20 @@ use sone_analysis::{io, prepare, stats, structure, voice};
 fn main() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let (tracks, stems, id) = (PathBuf::from(&a[1]), PathBuf::from(&a[2]), &a[3]);
-    let beats = structure::Beats::parse(&std::fs::read_to_string(tracks.join(format!("{id}.beats")))?);
-    let m = io::measure_dir(&stems.join(id), io::StemSet::Final, structure::cut_points(&beats))?;
+    let beats = structure::Beats::parse(&std::fs::read_to_string(
+        tracks.join(format!("{id}.beats")),
+    )?);
+    let m = io::measure_dir(
+        &stems.join(id),
+        io::StemSet::Final,
+        structure::cut_points(&beats),
+    )?;
     let p = prepare(id, &beats, m)?;
     let bars = &p.structure.bar_times;
-    let bar_db: Vec<f64> = bars.windows(2).map(|w| p.m.seg_db(Lane::Vocals, w[0], w[1])).collect();
+    let bar_db: Vec<f64> = bars
+        .windows(2)
+        .map(|w| p.m.seg_db(Lane::Vocals, w[0], w[1]))
+        .collect();
     let sung = stats::percentile(&bar_db, 85.0);
     // quarter-bar "beats" as vmap splits the bar
     let mut times = Vec::new();
@@ -34,7 +43,11 @@ fn main() -> Result<()> {
             for k in 0..16 {
                 let i = b * 16 + k;
                 let d = v16[i / 4][i % 4];
-                let c = if d < -30.0 { '.' } else { char::from_digit(((d + 30.0) / 3.4).clamp(0.0, 9.0) as u32, 10).unwrap() };
+                let c = if d < -30.0 {
+                    '.'
+                } else {
+                    char::from_digit(((d + 30.0) / 3.4).clamp(0.0, 9.0) as u32, 10).unwrap()
+                };
                 if starts.contains(&i) {
                     digits.push('[');
                 }

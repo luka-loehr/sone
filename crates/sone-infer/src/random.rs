@@ -40,21 +40,28 @@ pub fn tensors(shapes: &Shapes, seed: u64) -> Vec<NamedTensor> {
         .iter()
         .map(|(name, shape)| {
             let n: usize = shape.iter().product();
-            let values: Vec<f32> = if name.ends_with("norm") || name.ends_with("in_scale") || name.ends_with("_std") {
-                (0..n).map(|_| 1.0 + rng.sym(0.1)).collect()
-            } else if shape.len() == 2 && !name.starts_with("pos_") && name != "band_emb" {
-                let a = 1.0 / (shape[1] as f32).sqrt();
-                (0..n).map(|_| rng.sym(a)).collect()
-            } else {
-                (0..n).map(|_| rng.sym(0.05)).collect()
-            };
+            let values: Vec<f32> =
+                if name.ends_with("norm") || name.ends_with("in_scale") || name.ends_with("_std") {
+                    (0..n).map(|_| 1.0 + rng.sym(0.1)).collect()
+                } else if shape.len() == 2 && !name.starts_with("pos_") && name != "band_emb" {
+                    let a = 1.0 / (shape[1] as f32).sqrt();
+                    (0..n).map(|_| rng.sym(a)).collect()
+                } else {
+                    (0..n).map(|_| rng.sym(0.05)).collect()
+                };
             (name.clone(), shape.clone(), values)
         })
         .collect()
 }
 
 /// A complete weights file for `model` ("stems", "ear", "plan", "critic").
-pub fn file(model: &str, config: &impl serde::Serialize, shapes: &Shapes, seed: u64, half: bool) -> anyhow::Result<Vec<u8>> {
+pub fn file(
+    model: &str,
+    config: &impl serde::Serialize,
+    shapes: &Shapes,
+    seed: u64,
+    half: bool,
+) -> anyhow::Result<Vec<u8>> {
     let meta: BTreeMap<String, String> = st::metadata(model, config)?;
     st::write(&tensors(shapes, seed), half, &meta)
 }

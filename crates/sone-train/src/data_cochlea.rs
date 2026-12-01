@@ -16,13 +16,18 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use sone_infer::random::Rng;
 use serde::{Deserialize, Serialize};
+use sone_infer::random::Rng;
 
 use crate::audio;
 
 pub const STEM_NAMES: [&str; 4] = ["vocals", "drums", "bass", "other"];
-const ALIASES: [&[&str]; 4] = [&["vocals", "vocals_r"], &["drums", "drums_i"], &["bass", "bass_i"], &["other"]];
+const ALIASES: [&[&str]; 4] = [
+    &["vocals", "vocals_r"],
+    &["drums", "drums_i"],
+    &["bass", "bass_i"],
+    &["other"],
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CochleaData {
@@ -89,7 +94,11 @@ fn find(dir: &Path, names: &[&str]) -> Option<PathBuf> {
 
 impl Song {
     fn open(dir: &Path, mixture_dir: Option<&Path>) -> Result<Option<Self>> {
-        let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
         let stems: [Option<PathBuf>; 4] = std::array::from_fn(|i| find(dir, ALIASES[i]));
         let mut mixture = find(dir, &["mixture", "mix"]);
         if mixture.is_none()
@@ -105,7 +114,12 @@ impl Song {
         for p in stems.iter().flatten().chain(mixture.iter()) {
             len = len.min(audio::length(p)?);
         }
-        Ok(Some(Self { name, stems, mixture, len }))
+        Ok(Some(Self {
+            name,
+            stems,
+            mixture,
+            len,
+        }))
     }
 
     /// Stem `s` from `start`, `len` samples.
@@ -171,7 +185,11 @@ impl Sampler {
         if usable == 0 {
             bail!("no training song is longer than one chunk ({len} samples)");
         }
-        Ok(Self { songs: songs.into_iter().filter(|s| s.len as usize > len).collect(), cfg, len })
+        Ok(Self {
+            songs: songs.into_iter().filter(|s| s.len as usize > len).collect(),
+            cfg,
+            len,
+        })
     }
 
     pub fn batch(&self, n: usize, rng: &mut Rng) -> Result<StemsBatch> {
@@ -204,6 +222,11 @@ impl Sampler {
                 }
             }
         }
-        Ok(StemsBatch { stems, mix, batch: n, len })
+        Ok(StemsBatch {
+            stems,
+            mix,
+            batch: n,
+            len,
+        })
     }
 }

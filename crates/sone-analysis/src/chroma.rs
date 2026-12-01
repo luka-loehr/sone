@@ -22,7 +22,11 @@ impl Chroma {
             let max = c.iter().copied().fold(0.0, f64::max);
             let sum: f64 = c.iter().sum();
             weight.push(sum as f32);
-            frames.push(if max > 1e-9 { c.map(|v| (v / max) as f32) } else { [0.0; 12] });
+            frames.push(if max > 1e-9 {
+                c.map(|v| (v / max) as f32)
+            } else {
+                [0.0; 12]
+            });
         }
         Self { frames, weight }
     }

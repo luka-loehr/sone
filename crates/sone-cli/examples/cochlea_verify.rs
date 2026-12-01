@@ -53,7 +53,11 @@ fn active_chunk_median_sdr_db(target: &[[f32; 2]], est: &[[f32; 2]]) -> Option<f
     }
     vals.sort_by(|a, b| a.total_cmp(b));
     let m = vals.len() / 2;
-    Some(if vals.len() % 2 == 1 { vals[m] } else { 0.5 * (vals[m - 1] + vals[m]) })
+    Some(if vals.len() % 2 == 1 {
+        vals[m]
+    } else {
+        0.5 * (vals[m - 1] + vals[m])
+    })
 }
 
 fn rms_db(sig: &[[f32; 2]]) -> f64 {
@@ -100,7 +104,9 @@ fn load_clean_stems(dir: &Path) -> Result<[Vec<[f32; 2]>; 4]> {
     let rd = |name: &str| files::read_flac(&dir.join(format!("{name}.flac")));
     let (v, d, b, o) = (rd("vocals")?, rd("drums")?, rd("bass")?, rd("other")?);
     let n = v.len().min(d.len()).min(b.len()).min(o.len());
-    let mix: Vec<[f32; 2]> = (0..n).map(|i| std::array::from_fn(|c| ((v[i][c] + d[i][c]) + b[i][c]) + o[i][c])).collect();
+    let mix: Vec<[f32; 2]> = (0..n)
+        .map(|i| std::array::from_fn(|c| ((v[i][c] + d[i][c]) + b[i][c]) + o[i][c]))
+        .collect();
     let cut = |mut x: Vec<[f32; 2]>| {
         x.resize(n, [0.0; 2]);
         x
@@ -112,22 +118,39 @@ fn load_clean_stems(dir: &Path) -> Result<[Vec<[f32; 2]>; 4]> {
             stems[1] = cut(rd("drums_i")?);
             stems[2] = cut(rd("bass_i")?);
         }
-        stems[3] = (0..n).map(|i| std::array::from_fn(|c| ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c])).collect();
+        stems[3] = (0..n)
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c]
+                })
+            })
+            .collect();
     }
     Ok(stems)
 }
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let weights_path = PathBuf::from(args.first().map(String::as_str).unwrap_or("exports/sone-cochlea-f16.safetensors"));
+    let weights_path = PathBuf::from(
+        args.first()
+            .map(String::as_str)
+            .unwrap_or("exports/sone-cochlea-f16.safetensors"),
+    );
     let stems_dir = PathBuf::from(args.get(1).map(String::as_str).unwrap_or("data/stems"));
     let out_dir = PathBuf::from(args.get(2).map(String::as_str).unwrap_or("out/stems_eval"));
     let max_songs: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(3);
     let clip_s: f64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(30.0);
     std::fs::create_dir_all(&out_dir)?;
 
-    let model = Cochlea::load(WeightFile::from_vec(std::fs::read(&weights_path).with_context(|| format!("reading {}", weights_path.display()))?)?)?;
-    println!("Loaded Stems ({:.2} MB) from {}", model.weights_bytes() as f64 / 1e6, weights_path.display());
+    let model = Cochlea::load(WeightFile::from_vec(
+        std::fs::read(&weights_path)
+            .with_context(|| format!("reading {}", weights_path.display()))?,
+    )?)?;
+    println!(
+        "Loaded Stems ({:.2} MB) from {}",
+        model.weights_bytes() as f64 / 1e6,
+        weights_path.display()
+    );
 
     let mut dirs: Vec<PathBuf> = HELD_OUT
         .iter()
@@ -146,11 +169,14 @@ fn main() -> Result<()> {
     let f32_sibling = weights_path
         .to_string_lossy()
         .replace("-f16.safetensors", "-f32.safetensors");
-    let model_f32 = if f32_sibling != weights_path.to_string_lossy() && Path::new(&f32_sibling).exists() {
-        Some(Cochlea::load(WeightFile::from_vec(std::fs::read(&f32_sibling)?)?)?)
-    } else {
-        None
-    };
+    let model_f32 =
+        if f32_sibling != weights_path.to_string_lossy() && Path::new(&f32_sibling).exists() {
+            Some(Cochlea::load(WeightFile::from_vec(std::fs::read(
+                &f32_sibling,
+            )?)?)?)
+        } else {
+            None
+        };
 
     let mut ws = CochleaWorkspace::default();
     let hop = model.config.hop;
@@ -158,12 +184,8 @@ fn main() -> Result<()> {
     let overlap = (44100 / hop) * hop;
 
     let mut rows = Vec::new();
-    let mut tested = 0usize;
     let mut max_f16_diff = 0.0f32;
-    for dir in dirs {
-        if tested >= max_songs {
-            break;
-        }
+    for (tested, dir) in dirs.into_iter().take(max_songs).enumerate() {
         let id = dir.file_name().unwrap().to_string_lossy().to_string();
         let tgts = load_clean_stems(&dir)?;
         let n_all = tgts[0].len();
@@ -173,9 +195,9 @@ fn main() -> Result<()> {
         let mut mix_r = vec![0.0f32; len];
         let mut mix_stereo = vec![[0.0f32; 2]; len];
         for i in 0..len {
-            for s in 0..4 {
-                mix_l[i] += tgts[s][start + i][0];
-                mix_r[i] += tgts[s][start + i][1];
+            for tgt in &tgts {
+                mix_l[i] += tgt[start + i][0];
+                mix_r[i] += tgt[start + i][1];
             }
             mix_stereo[i] = [mix_l[i], mix_r[i]];
         }
@@ -185,18 +207,18 @@ fn main() -> Result<()> {
         let elapsed = t0.elapsed().as_secs_f64();
         let rtf = elapsed / (len as f64 / 44100.0);
 
-        if tested == 0 {
-            if let Some(m32) = &model_f32 {
-                let n_chk = chunk.min(len);
-                let mut o16 = vec![[Vec::new(), Vec::new()]; 4];
-                let mut o32 = vec![[Vec::new(), Vec::new()]; 4];
-                model.separate_chunk(&mut ws, &mix_l[..n_chk], &mix_r[..n_chk], &mut o16);
-                m32.separate_chunk(&mut ws, &mix_l[..n_chk], &mix_r[..n_chk], &mut o32);
-                for s in 0..4 {
-                    for c in 0..2 {
-                        for (&a, &b) in o16[s][c].iter().zip(&o32[s][c]) {
-                            max_f16_diff = max_f16_diff.max((a - b).abs());
-                        }
+        if tested == 0
+            && let Some(m32) = &model_f32
+        {
+            let n_chk = chunk.min(len);
+            let mut o16 = vec![[Vec::new(), Vec::new()]; 4];
+            let mut o32 = vec![[Vec::new(), Vec::new()]; 4];
+            model.separate_chunk(&mut ws, &mix_l[..n_chk], &mix_r[..n_chk], &mut o16);
+            m32.separate_chunk(&mut ws, &mix_l[..n_chk], &mix_r[..n_chk], &mut o32);
+            for s in 0..4 {
+                for c in 0..2 {
+                    for (&a, &b) in o16[s][c].iter().zip(&o32[s][c]) {
+                        max_f16_diff = max_f16_diff.max((a - b).abs());
                     }
                 }
             }
@@ -206,12 +228,17 @@ fn main() -> Result<()> {
             .map(|s| (0..len).map(|i| [out[s][0][i], out[s][1][i]]).collect())
             .collect();
         let sdrs: [f64; 4] = std::array::from_fn(|s| sdr_db(&tgts[s][start..start + len], &est[s]));
-        let active_sdrs: [Option<f64>; 4] =
-            std::array::from_fn(|s| active_chunk_median_sdr_db(&tgts[s][start..start + len], &est[s]));
+        let active_sdrs: [Option<f64>; 4] = std::array::from_fn(|s| {
+            active_chunk_median_sdr_db(&tgts[s][start..start + len], &est[s])
+        });
         let voc_rms = rms_db(&tgts[0][start..start + len]);
         let voc_est_rms = rms_db(&est[0]);
         let inst_t: Vec<[f32; 2]> = (0..len)
-            .map(|i| std::array::from_fn(|c| tgts[1][start + i][c] + tgts[2][start + i][c] + tgts[3][start + i][c]))
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    tgts[1][start + i][c] + tgts[2][start + i][c] + tgts[3][start + i][c]
+                })
+            })
             .collect();
         let inst_e: Vec<[f32; 2]> = (0..len)
             .map(|i| std::array::from_fn(|c| est[1][i][c] + est[2][i][c] + est[3][i][c]))
@@ -220,7 +247,11 @@ fn main() -> Result<()> {
 
         // Verify mixture conservation error (sum of 4 stems vs mix)
         let sum_est: Vec<[f32; 2]> = (0..len)
-            .map(|i| std::array::from_fn(|c| ((est[0][i][c] + est[1][i][c]) + est[2][i][c]) + est[3][i][c]))
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    ((est[0][i][c] + est[1][i][c]) + est[2][i][c]) + est[3][i][c]
+                })
+            })
             .collect();
         let recon_err_db = -sdr_db(&mix_stereo, &sum_est);
 
@@ -238,7 +269,10 @@ fn main() -> Result<()> {
         );
 
         files::write_wav16(&out_dir.join(format!("{id}_mix.wav")), &mix_stereo)?;
-        files::write_wav16(&out_dir.join(format!("{id}_vocals_ref.wav")), &tgts[0][start..start + len])?;
+        files::write_wav16(
+            &out_dir.join(format!("{id}_vocals_ref.wav")),
+            &tgts[0][start..start + len],
+        )?;
         files::write_wav16(&out_dir.join(format!("{id}_vocals.wav")), &est[0])?;
         files::write_wav16(&out_dir.join(format!("{id}_instrumental.wav")), &inst_e)?;
 
@@ -261,7 +295,6 @@ fn main() -> Result<()> {
             "vocal_leak_db": ldb,
             "recon_err_db": recon_err_db,
         }));
-        tested += 1;
     }
 
     let summary = serde_json::json!({
@@ -277,7 +310,13 @@ fn main() -> Result<()> {
         "f32_vs_f16_max_diff": max_f16_diff,
         "songs": rows,
     });
-    std::fs::write(out_dir.join("cochlea_verify.json"), serde_json::to_string_pretty(&summary)?)?;
-    println!("f32_vs_f16_max_diff = {max_f16_diff:.6} | saved summary -> {}", out_dir.join("cochlea_verify.json").display());
+    std::fs::write(
+        out_dir.join("cochlea_verify.json"),
+        serde_json::to_string_pretty(&summary)?,
+    )?;
+    println!(
+        "f32_vs_f16_max_diff = {max_f16_diff:.6} | saved summary -> {}",
+        out_dir.join("cochlea_verify.json").display()
+    );
     Ok(())
 }

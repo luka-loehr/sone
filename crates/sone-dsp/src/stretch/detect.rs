@@ -105,7 +105,11 @@ impl Detector {
         self.fill = 0;
         let total: f64 = e.iter().sum();
         // About 1.5 s to follow the music's level; starts at the first hop's level.
-        self.level = if self.hop_index == 0 { total } else { self.level + (total - self.level) / 1000.0 };
+        self.level = if self.hop_index == 0 {
+            total
+        } else {
+            self.level + (total - self.level) / 1000.0
+        };
         self.e.push_back(e);
         if self.e.len() > REF_FROM + 1 {
             self.e.pop_front();
@@ -116,7 +120,9 @@ impl Detector {
             let floor = 1e-3 * self.level + 1e-12;
             for b in 0..3 {
                 let fast = (self.e[n - 1][b] + self.e[n - 2][b]) / 2.0;
-                let refe = (n - 1 - REF_FROM..=n - 1 - REF_TO).map(|k| self.e[k][b]).sum::<f64>()
+                let refe = (n - 1 - REF_FROM..=n - 1 - REF_TO)
+                    .map(|k| self.e[k][b])
+                    .sum::<f64>()
                     / (REF_FROM - REF_TO + 1) as f64;
                 d += (10.0 * ((fast + floor) / (refe + floor)).log10()).max(0.0);
             }
@@ -127,7 +133,11 @@ impl Detector {
         while self.odf.len() > 2 * PEAK_HOPS {
             let (i, v) = self.odf[PEAK_HOPS];
             let is_peak = v >= PEAK_MIN_DB
-                && self.odf.iter().enumerate().all(|(k, &(_, w))| if k < PEAK_HOPS { w < v } else { w <= v });
+                && self
+                    .odf
+                    .iter()
+                    .enumerate()
+                    .all(|(k, &(_, w))| if k < PEAK_HOPS { w < v } else { w <= v });
             if is_peak {
                 self.past.push_back(v);
                 let at = self.sorted.partition_point(|&x| x < v);

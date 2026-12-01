@@ -8,7 +8,9 @@ use std::path::Path;
 
 use anyhow::{Result, ensure};
 use serde::Deserialize;
-use sone_infer::{BeatWorkspace, CochleaWorkspace, Sone, TympanumWorkspace, WeightFile, merge_bundle};
+use sone_infer::{
+    BeatWorkspace, CochleaWorkspace, Sone, TympanumWorkspace, WeightFile, merge_bundle,
+};
 
 #[derive(Deserialize)]
 struct RefData {
@@ -30,8 +32,17 @@ struct RefData {
 }
 
 fn max_diff(a: &[f32], b: &[f32]) -> f32 {
-    assert_eq!(a.len(), b.len(), "length mismatch {} vs {}", a.len(), b.len());
-    a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max)
+    assert_eq!(
+        a.len(),
+        b.len(),
+        "length mismatch {} vs {}",
+        a.len(),
+        b.len()
+    );
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0f32, f32::max)
 }
 
 fn main() -> Result<()> {
@@ -45,7 +56,12 @@ fn main() -> Result<()> {
         let gb = std::fs::read(dir.join(format!("sone-cingulate-test-{prec}.safetensors")))?;
 
         let bundle_bytes = merge_bundle(
-            &[("cochlea", &cb), ("tympanum", &tb), ("cortex", &pb), ("cingulate", &gb)],
+            &[
+                ("cochlea", &cb),
+                ("tympanum", &tb),
+                ("cortex", &pb),
+                ("cingulate", &gb),
+            ],
             &BTreeMap::new(),
         )?;
         let sone = Sone::load(WeightFile::from_vec(bundle_bytes)?)?;
@@ -53,11 +69,12 @@ fn main() -> Result<()> {
         // 1. Cochlea v2/Pro
         let mut cws = CochleaWorkspace::default();
         let mut out = vec![[Vec::new(), Vec::new()]; 4];
-        sone.cochlea.separate_chunk(&mut cws, &ref_data.mix_l, &ref_data.mix_r, &mut out);
+        sone.cochlea
+            .separate_chunk(&mut cws, &ref_data.mix_l, &ref_data.mix_r, &mut out);
         let mut c_err = 0.0f32;
-        for s in 0..4 {
-            for ch in 0..2 {
-                c_err = c_err.max(max_diff(&out[s][ch], &ref_data.cochlea_wave[s][ch]));
+        for (out_stem, ref_stem) in out.iter().zip(&ref_data.cochlea_wave) {
+            for (out_ch, ref_ch) in out_stem.iter().zip(ref_stem) {
+                c_err = c_err.max(max_diff(out_ch, ref_ch));
             }
         }
 
@@ -72,11 +89,21 @@ fn main() -> Result<()> {
 
         // 3. Cortex v3
         let mut bws = BeatWorkspace::default();
-        let craw = sone.cortex.forward_raw(&mut bws, &ref_data.cortex_a, &ref_data.cortex_b, &ref_data.cortex_g);
+        let craw = sone.cortex.forward_raw(
+            &mut bws,
+            &ref_data.cortex_a,
+            &ref_data.cortex_b,
+            &ref_data.cortex_g,
+        );
         let p_err = max_diff(&craw, &ref_data.cortex_raw);
 
         // 4. Cingulate v3
-        let graw = sone.cingulate.forward_raw(&mut bws, &ref_data.cing_a, &ref_data.cing_b, &ref_data.cing_g);
+        let graw = sone.cingulate.forward_raw(
+            &mut bws,
+            &ref_data.cing_a,
+            &ref_data.cing_b,
+            &ref_data.cing_g,
+        );
         let g_err = max_diff(&graw, &ref_data.cing_raw);
 
         println!(
@@ -85,8 +112,16 @@ fn main() -> Result<()> {
         );
         ensure!(c_err < tol, "cochlea {prec} parity {c_err} >= {tol}");
         ensure!(t_err < tol, "tympanum {prec} parity {t_err} >= {tol}");
-        ensure!(p_err < tol * 4.0, "cortex {prec} parity {p_err} >= {}", tol * 4.0);
-        ensure!(g_err < tol * 4.0, "cingulate {prec} parity {g_err} >= {}", tol * 4.0);
+        ensure!(
+            p_err < tol * 4.0,
+            "cortex {prec} parity {p_err} >= {}",
+            tol * 4.0
+        );
+        ensure!(
+            g_err < tol * 4.0,
+            "cingulate {prec} parity {g_err} >= {}",
+            tol * 4.0
+        );
     }
     println!("ALL 4 UPGRADED STUDIO V2/PRO ORGANS PASSED EXACT PYTORCH <-> RUST PARITY!");
     Ok(())

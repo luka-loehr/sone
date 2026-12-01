@@ -16,7 +16,11 @@ impl Plan {
         while starts.last().unwrap() + chunk < len {
             starts.push(starts.last().unwrap() + step);
         }
-        Self { starts, chunk, overlap }
+        Self {
+            starts,
+            chunk,
+            overlap,
+        }
     }
 
     /// Weight of sample `j` of chunk `i`.

@@ -12,8 +12,8 @@
 
 use std::sync::Arc;
 
-use realfft::{RealFftPlanner, RealToComplex};
 use realfft::num_complex::Complex;
+use realfft::{RealFftPlanner, RealToComplex};
 
 use crate::filter::{Band, Sos};
 
@@ -99,7 +99,11 @@ impl Measurements {
     /// Energy of one hop.
     pub fn hop_energy(&self, lane: Lane, h: usize) -> f64 {
         let c = &self.cum[lane as usize];
-        if h + 1 < c.len() { c[h + 1] - c[h] } else { 0.0 }
+        if h + 1 < c.len() {
+            c[h + 1] - c[h]
+        } else {
+            0.0
+        }
     }
 
     /// Energy of `lane` in samples `0..x`: exact at the cut points, elsewhere
@@ -167,8 +171,14 @@ impl Measurements {
     pub fn tuning_cents(&self) -> f64 {
         let h = &self.tuning_hist;
         // smoothed over ±3 cents: single peaks scatter
-        let smooth: Vec<f32> = (0..h.len()).map(|i| (0..7).map(|d| h[(i + h.len() + d - 3) % h.len()]).sum()).collect();
-        let best = smooth.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(50, |(i, _)| i);
+        let smooth: Vec<f32> = (0..h.len())
+            .map(|i| (0..7).map(|d| h[(i + h.len() + d - 3) % h.len()]).sum())
+            .collect();
+        let best = smooth
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map_or(50, |(i, _)| i);
         best as f64 - 50.0
     }
 }
@@ -207,7 +217,9 @@ impl Spectrum {
         let fft = RealFftPlanner::<f32>::new().plan_fft_forward(n);
         let spectrum = fft.make_output_vec();
         let scratch = fft.make_scratch_vec();
-        let window = (0..n).map(|i| (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos()) as f32).collect();
+        let window = (0..n)
+            .map(|i| (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos()) as f32)
+            .collect();
         let mut bin_map = Vec::new();
         for k in 1..n / 2 {
             let f = k as f64 * SR / n as f64;
@@ -219,8 +231,21 @@ impl Spectrum {
             bin_map.push((k, lo as usize, (pos - lo) as f32));
         }
         let bands = vec![0.0; bin_map.last().map_or(0, |b| b.1 + 2)];
-        let band_weight = (0..bands.len()).map(|i| (F_C0 * 2f64.powf(i as f64 / FINE as f64) / 100.0).powf(-0.5) as f32).collect();
-        Self { n, fft, window, frame_in: vec![0.0; n], spectrum, scratch, mags: vec![0.0; n / 2 + 1], bin_map, bands, band_weight }
+        let band_weight = (0..bands.len())
+            .map(|i| (F_C0 * 2f64.powf(i as f64 / FINE as f64) / 100.0).powf(-0.5) as f32)
+            .collect();
+        Self {
+            n,
+            fft,
+            window,
+            frame_in: vec![0.0; n],
+            spectrum,
+            scratch,
+            mags: vec![0.0; n / 2 + 1],
+            bin_map,
+            bands,
+            band_weight,
+        }
     }
 
     /// The frame `samples` (`n` of them) into `out` ([`FINE`] values, added
@@ -229,7 +254,9 @@ impl Spectrum {
         for ((d, &s), &w) in self.frame_in.iter_mut().zip(samples).zip(&self.window) {
             *d = s * w;
         }
-        self.fft.process_with_scratch(&mut self.frame_in, &mut self.spectrum, &mut self.scratch).expect("fft sizes");
+        self.fft
+            .process_with_scratch(&mut self.frame_in, &mut self.spectrum, &mut self.scratch)
+            .expect("fft sizes");
         // amplitude units: a Hann window sums to n / 2
         let norm = 2.0 / self.n as f32;
         for (m, c) in self.mags.iter_mut().zip(&self.spectrum) {
@@ -241,8 +268,18 @@ impl Spectrum {
             self.bands[lo] += p * (1.0 - frac);
             self.bands[lo + 1] += p * frac;
         }
-        let first = if split > 0.0 { (FINE as f64 * (split / F_C0).log2()).ceil() as usize } else { 0 };
-        for (i, (&b, &w)) in self.bands.iter().zip(&self.band_weight).enumerate().skip(first) {
+        let first = if split > 0.0 {
+            (FINE as f64 * (split / F_C0).log2()).ceil() as usize
+        } else {
+            0
+        };
+        for (i, (&b, &w)) in self
+            .bands
+            .iter()
+            .zip(&self.band_weight)
+            .enumerate()
+            .skip(first)
+        {
             out[i % FINE] += b.sqrt() * w;
         }
     }
@@ -345,22 +382,38 @@ impl Measurer {
 
     pub fn push(&mut self, block: Block<'_>) {
         let n = block.drums.len();
-        assert!(block.vocals.len() == n && block.bass.len() == n && block.other.len() == n, "stem blocks differ in length");
+        assert!(
+            block.vocals.len() == n && block.bass.len() == n && block.other.len() == n,
+            "stem blocks differ in length"
+        );
         for i in 0..n {
             let g = self.len + i;
             while self.next_cut < self.cuts.len() && self.cuts[self.next_cut] <= g {
                 // (a cut at g: the energy of its hop before sample g)
-                self.cut_partial.push(if self.cuts[self.next_cut] == g { self.acc } else { [0.0; LANES] });
+                self.cut_partial.push(if self.cuts[self.next_cut] == g {
+                    self.acc
+                } else {
+                    [0.0; LANES]
+                });
                 self.next_cut += 1;
             }
-            let (v, d, b, o) = (f64::from(block.vocals[i]), f64::from(block.drums[i]), f64::from(block.bass[i]), f64::from(block.other[i]));
+            let (v, d, b, o) = (
+                f64::from(block.vocals[i]),
+                f64::from(block.drums[i]),
+                f64::from(block.bass[i]),
+                f64::from(block.other[i]),
+            );
             let m = v + d + b + o;
             let kick = self.filters[0].tick(d);
             let hats = self.filters[1].tick(d);
             let k120 = self.filters[2].tick(d);
             let clap = self.filters[3].tick(d);
             let attack = self.filters[4].tick(d);
-            for (a, x) in self.acc.iter_mut().zip([m, v, d, b, o, kick, hats, k120, clap, attack]) {
+            for (a, x) in self
+                .acc
+                .iter_mut()
+                .zip([m, v, d, b, o, kick, hats, k120, clap, attack])
+            {
                 *a += x * x;
             }
             self.in_hop += 1;
@@ -368,7 +421,8 @@ impl Measurer {
                 self.flush_hop();
             }
             self.bo.push(block.bass[i] + block.other[i]);
-            self.bov.push(block.bass[i] + block.other[i] + block.vocals[i]);
+            self.bov
+                .push(block.bass[i] + block.other[i] + block.vocals[i]);
         }
         self.len += n;
         self.frames_until(usize::MAX, usize::MAX);
@@ -400,7 +454,8 @@ impl Measurer {
                 break;
             }
         }
-        let keep = ((self.frames * C_HOP) as i64 - (N_FFT / 2) as i64).min((self.long_frames * K_HOP) as i64 - (N_LONG / 2) as i64);
+        let keep = ((self.frames * C_HOP) as i64 - (N_FFT / 2) as i64)
+            .min((self.long_frames * K_HOP) as i64 - (N_LONG / 2) as i64);
         let drop = keep - self.buf_start;
         if drop > 65_536 {
             self.bo.drain(..drop as usize);
@@ -412,21 +467,30 @@ impl Measurer {
     fn short_frame(&mut self) {
         let from = ((self.frames * C_HOP) as i64 - (N_FFT / 2) as i64 - self.buf_start) as usize;
         for which in 0..2 {
-            let fine = if which == 0 { &mut self.fine_bo } else { &mut self.fine_bov };
+            let fine = if which == 0 {
+                &mut self.fine_bo
+            } else {
+                &mut self.fine_bov
+            };
             let base = fine.len();
             fine.resize(base + FINE, 0.0);
             let src = if which == 0 { &self.bo } else { &self.bov };
-            self.short.fold(&src[from..from + N_FFT], &mut fine[base..], 0.0);
+            self.short
+                .fold(&src[from..from + N_FFT], &mut fine[base..], 0.0);
             if which == 1 {
                 // the key frame this one falls into takes its part above the split
                 self.frame_buf.iter_mut().for_each(|v| *v = 0.0);
-                self.short.fold(&self.bov[from..from + N_FFT], &mut self.frame_buf, F_SPLIT);
+                self.short
+                    .fold(&self.bov[from..from + N_FFT], &mut self.frame_buf, F_SPLIT);
                 let c = (self.frames + 2) / 4;
                 while self.key_count.len() <= c {
                     self.key_count.push(0);
                     self.key_high.extend(std::iter::repeat_n(0.0, FINE));
                 }
-                for (h, &v) in self.key_high[c * FINE..(c + 1) * FINE].iter_mut().zip(&self.frame_buf) {
+                for (h, &v) in self.key_high[c * FINE..(c + 1) * FINE]
+                    .iter_mut()
+                    .zip(&self.frame_buf)
+                {
                     *h += v;
                 }
                 self.key_count[c] += 1;
@@ -439,10 +503,15 @@ impl Measurer {
     }
 
     fn long_frame(&mut self) {
-        let from = ((self.long_frames * K_HOP) as i64 - (N_LONG / 2) as i64 - self.buf_start) as usize;
+        let from =
+            ((self.long_frames * K_HOP) as i64 - (N_LONG / 2) as i64 - self.buf_start) as usize;
         let base = self.key_low.len();
         self.key_low.resize(base + FINE, 0.0);
-        self.long.fold(&self.bov[from..from + N_LONG], &mut self.key_low[base..], 0.0);
+        self.long.fold(
+            &self.bov[from..from + N_LONG],
+            &mut self.key_low[base..],
+            0.0,
+        );
         self.long_frames += 1;
     }
 
@@ -457,9 +526,17 @@ impl Measurer {
         self.bov.extend(std::iter::repeat_n(0.0, N_LONG));
         self.frames_until(wanted, wanted_long);
         let mut fine_key = self.key_low;
-        for (c, &count) in self.key_count.iter().enumerate().take(fine_key.len() / FINE) {
+        for (c, &count) in self
+            .key_count
+            .iter()
+            .enumerate()
+            .take(fine_key.len() / FINE)
+        {
             if count > 0 {
-                for (k, &h) in fine_key[c * FINE..(c + 1) * FINE].iter_mut().zip(&self.key_high[c * FINE..(c + 1) * FINE]) {
+                for (k, &h) in fine_key[c * FINE..(c + 1) * FINE]
+                    .iter_mut()
+                    .zip(&self.key_high[c * FINE..(c + 1) * FINE])
+                {
                     *k += h / count as f32;
                 }
             }
@@ -495,7 +572,11 @@ fn collect_peaks(mags: &[f32], hist: &mut [f32]) {
             continue;
         }
         let den = a - 2.0 * b + c;
-        let off = if den.abs() > 1e-12 { 0.5 * (a - c) / den } else { 0.0 };
+        let off = if den.abs() > 1e-12 {
+            0.5 * (a - c) / den
+        } else {
+            0.0
+        };
         let f = (k as f64 + f64::from(off)) * SR / N_FFT as f64;
         let semis = 12.0 * (f / 440.0).log2();
         let dev = semis - semis.round();
@@ -509,7 +590,9 @@ mod tests {
     use super::*;
 
     fn sine(f: f64, secs: f64, amp: f32) -> Vec<f32> {
-        (0..(secs * SR) as usize).map(|i| amp * (2.0 * std::f64::consts::PI * f * i as f64 / SR).sin() as f32).collect()
+        (0..(secs * SR) as usize)
+            .map(|i| amp * (2.0 * std::f64::consts::PI * f * i as f64 / SR).sin() as f32)
+            .collect()
     }
 
     #[test]
@@ -519,7 +602,12 @@ mod tests {
         let mut m = Measurer::new();
         for i in (0..v.len()).step_by(5_000) {
             let j = (i + 5_000).min(v.len());
-            m.push(Block { vocals: &v[i..j], drums: &z[i..j], bass: &z[i..j], other: &z[i..j] });
+            m.push(Block {
+                vocals: &v[i..j],
+                drums: &z[i..j],
+                bass: &z[i..j],
+                other: &z[i..j],
+            });
         }
         let m = m.finish();
         // a sine of amplitude 0.5 has a mean square of 1/8

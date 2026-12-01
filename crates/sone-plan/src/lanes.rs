@@ -29,7 +29,11 @@ pub const SNEAK_FLOOR: f64 = 0.5;
 
 /// Silent before `at`, there on it.
 pub fn cut_in(first: f64, at: f64) -> Points {
-    if at <= first { vec![[first, 1.0]] } else { vec![[first, 0.0], [at - 0.03, 0.0], [at, 1.0]] }
+    if at <= first {
+        vec![[first, 1.0]]
+    } else {
+        vec![[first, 0.0], [at - 0.03, 0.0], [at, 1.0]]
+    }
 }
 
 /// B's melody: silent before `at`, there at once but soft, full at `full`.
@@ -40,7 +44,11 @@ pub fn at_one(first: f64, at: f64, full: f64) -> Points {
 /// A voice that leaves at `exit`. After a real end of a line the fade comes after it,
 /// otherwise it has to be done before the bar line.
 pub fn voice_out(start: f64, exit: f64, line_ended: bool) -> Points {
-    if line_ended { vec![[start, 1.0], [exit, 1.0], [exit + 0.1, 0.0]] } else { vec![[start, 1.0], [exit - 0.12, 1.0], [exit, 0.0]] }
+    if line_ended {
+        vec![[start, 1.0], [exit, 1.0], [exit + 0.1, 0.0]]
+    } else {
+        vec![[start, 1.0], [exit - 0.12, 1.0], [exit, 0.0]]
+    }
 }
 
 /// The echo on a voice's last words (the owner: "LOVE THE ECHO AT THE GESANG. do this more often").
@@ -60,7 +68,18 @@ pub fn echo(stem: Stem, from: f64, to: f64, beats: f64, level: f64) -> Send {
 }
 
 pub fn reverb(stem: Stem, send: Points, level: f64) -> Send {
-    Send { kind: SendKind::Reverb, stem, send, beats: 0.75, feedback: 0.55, level: Some(level), hp: 350.0, lp: 4500.0, rt60: 2.6, post: false }
+    Send {
+        kind: SendKind::Reverb,
+        stem,
+        send,
+        beats: 0.75,
+        feedback: 0.55,
+        level: Some(level),
+        hp: 350.0,
+        lp: 4500.0,
+        rt60: 2.6,
+        post: false,
+    }
 }
 
 /// Value of a lane at `u` (straight lines between the points, flat outside).
@@ -72,7 +91,11 @@ pub fn at(points: &Points, u: f64) -> f64 {
         _ => {
             let i = points.partition_point(|p| p[0] <= u);
             let (p, q) = (points[i - 1], points[i]);
-            if q[0] <= p[0] { q[1] } else { p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]) }
+            if q[0] <= p[0] {
+                q[1]
+            } else {
+                p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0])
+            }
         }
     }
 }

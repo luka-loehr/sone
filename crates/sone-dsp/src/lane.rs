@@ -24,7 +24,10 @@ pub fn lane(points: &[[f64; 2]], u: &[f64], smooth_ms: f64, shape: Shape) -> Opt
             // Straight lines in dB, silence is -70 dB, and the last 4 dB above it are silence too.
             let floor = 10f64.powf(-70.0 / 20.0);
             let pd: Vec<f64> = pv.iter().map(|&v| 20.0 * v.max(floor).log10()).collect();
-            let on: Vec<f64> = pv.iter().map(|&v| if v > 0.0 { 1.0 } else { 0.0 }).collect();
+            let on: Vec<f64> = pv
+                .iter()
+                .map(|&v| if v > 0.0 { 1.0 } else { 0.0 })
+                .collect();
             let cut = 10f64.powf(-66.0 / 20.0);
             u.iter()
                 .map(|&x| {
@@ -54,7 +57,12 @@ pub fn lane(points: &[[f64; 2]], u: &[f64], smooth_ms: f64, shape: Shape) -> Opt
         }
     };
     let k = ((smooth_ms * SR / 1000.0) as usize).max(1);
-    Some(uniform_filter1d(&g, k, Edge::Nearest).into_iter().map(|v| v as f32).collect())
+    Some(
+        uniform_filter1d(&g, k, Edge::Nearest)
+            .into_iter()
+            .map(|v| v as f32)
+            .collect(),
+    )
 }
 
 #[cfg(test)]

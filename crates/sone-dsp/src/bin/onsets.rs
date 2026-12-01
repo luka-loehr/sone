@@ -12,10 +12,19 @@ fn main() -> anyhow::Result<()> {
     }
     let mut r = hound::WavReader::open(&args[1])?;
     let flat: Vec<f32> = r.samples::<f32>().collect::<Result<_, _>>()?;
-    let x: Vec<[f32; 2]> = flat.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
+    let x: Vec<[f32; 2]> = flat
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1]])
+        .collect();
     let on = sone_dsp::stretch::detect_onsets(&x);
     let secs = x.len() as f64 / 44100.0;
-    let strong: Vec<f64> = on.iter().filter(|o| o.strong).map(|o| o.pos as f64 / 44100.0).collect();
+    let strong: Vec<f64> = on
+        .iter()
+        .filter(|o| o.strong)
+        .map(|o| o.pos as f64 / 44100.0)
+        .collect();
     // Time covered by protected zones (5 ms before, 30 ms after).
     let mut covered = 0i64;
     let mut end = i64::MIN;
@@ -52,11 +61,27 @@ fn main() -> anyhow::Result<()> {
     }
     let mut st: Vec<f64> = on.iter().map(|o| o.strength).collect();
     st.sort_by(f64::total_cmp);
-    let pct = |p: f64| st.get(((st.len() as f64 - 1.0) * p) as usize).copied().unwrap_or(0.0);
-    println!(" strength p10 {:.1} p50 {:.1} p75 {:.1} p90 {:.1} p97 {:.1}", pct(0.1), pct(0.5), pct(0.75), pct(0.9), pct(0.97));
+    let pct = |p: f64| {
+        st.get(((st.len() as f64 - 1.0) * p) as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    println!(
+        " strength p10 {:.1} p50 {:.1} p75 {:.1} p90 {:.1} p97 {:.1}",
+        pct(0.1),
+        pct(0.5),
+        pct(0.75),
+        pct(0.9),
+        pct(0.97)
+    );
     if std::env::var_os("ONSET_LIST").is_some() {
         for o in on.iter().take(80) {
-            println!("{:.3} {:.1} {}", o.pos as f64 / 44100.0, o.strength, if o.strong { "S" } else { "" });
+            println!(
+                "{:.3} {:.1} {}",
+                o.pos as f64 / 44100.0,
+                o.strength,
+                if o.strong { "S" } else { "" }
+            );
         }
     }
     Ok(())

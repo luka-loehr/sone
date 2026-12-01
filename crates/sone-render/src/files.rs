@@ -10,7 +10,8 @@ use crate::source::{BeatGrid, MemoryStems};
 
 /// Decodes a FLAC file to stereo float32 the way libsndfile does (integer / 2^(bits-1)).
 pub fn read_flac(path: &Path) -> anyhow::Result<Vec<[f32; 2]>> {
-    let mut reader = claxon::FlacReader::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut reader =
+        claxon::FlacReader::open(path).with_context(|| format!("open {}", path.display()))?;
     let info = reader.streaminfo();
     if info.channels != 2 {
         bail!("{}: {} channels, need 2", path.display(), info.channels);
@@ -21,7 +22,11 @@ pub fn read_flac(path: &Path) -> anyhow::Result<Vec<[f32; 2]>> {
     let mut block = claxon::Block::empty();
     while let Some(next) = blocks.read_next_or_eof(block.into_buffer())? {
         block = next;
-        out.extend(block.stereo_samples().map(|(l, r)| [l as f32 * scale, r as f32 * scale]));
+        out.extend(
+            block
+                .stereo_samples()
+                .map(|(l, r)| [l as f32 * scale, r as f32 * scale]),
+        );
     }
     Ok(out)
 }
@@ -38,7 +43,11 @@ pub fn load_song(stems_dir: &Path, struct_dir: &Path, id: &str) -> anyhow::Resul
 
 /// The same with the bar lines of the song's beat table (`beats/<id>.json`), as the
 /// planner counts bars (local corrections of the bar line included).
-pub fn load_song_with_table(stems_dir: &Path, beats_dir: &Path, id: &str) -> anyhow::Result<MemoryStems> {
+pub fn load_song_with_table(
+    stems_dir: &Path,
+    beats_dir: &Path,
+    id: &str,
+) -> anyhow::Result<MemoryStems> {
     let table = sone_core::BeatTable::load(&beats_dir.join(format!("{id}.json")))
         .with_context(|| format!("beat table of {id} in {}", beats_dir.display()))?;
     load_stems(stems_dir, id, BeatGrid::from_table(&table))
@@ -68,16 +77,32 @@ fn load_stems(stems_dir: &Path, id: &str, grid: BeatGrid) -> anyhow::Result<Memo
             stems[2] = cut(rd("bass_i")?);
         }
         stems[3] = (0..n)
-            .map(|i| std::array::from_fn(|c| ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c]))
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c]
+                })
+            })
             .collect();
     }
     let lufs = MemoryStems::measure_lufs(&stems);
-    Ok(MemoryStems { id: id.to_string(), stems, grid, lufs, clean_vocals, leak_free })
+    Ok(MemoryStems {
+        id: id.to_string(),
+        stems,
+        grid,
+        lufs,
+        clean_vocals,
+        leak_free,
+    })
 }
 
 /// Writes 16-bit PCM like soundfile (`round(x * 32767)`, clipped).
 pub fn write_wav16(path: &Path, x: &[[f32; 2]]) -> anyhow::Result<()> {
-    let spec = hound::WavSpec { channels: 2, sample_rate: 44100, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 44100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
     let mut w = hound::WavWriter::create(path, spec)?;
     for v in x {
         for &s in v {
@@ -90,7 +115,10 @@ pub fn write_wav16(path: &Path, x: &[[f32; 2]]) -> anyhow::Result<()> {
 
 /// Writes raw little-endian float32, interleaved stereo.
 pub fn write_f32(path: &Path, x: &[[f32; 2]]) -> anyhow::Result<()> {
-    let bytes: Vec<u8> = x.iter().flat_map(|v| v.iter().flat_map(|s| s.to_le_bytes())).collect();
+    let bytes: Vec<u8> = x
+        .iter()
+        .flat_map(|v| v.iter().flat_map(|s| s.to_le_bytes()))
+        .collect();
     std::fs::write(path, bytes)?;
     Ok(())
 }

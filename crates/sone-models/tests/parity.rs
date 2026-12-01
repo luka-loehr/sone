@@ -4,18 +4,24 @@
 
 use burn::backend::NdArray;
 use burn::prelude::*;
-use sone_infer::config::{BeatConfig, TympanumConfig, CochleaConfig};
+use sone_infer::config::{BeatConfig, CochleaConfig, TympanumConfig};
 use sone_infer::random::Rng;
-use sone_infer::{BeatNet as InferBeat, BeatWorkspace, Cochlea, CochleaWorkspace, Tympanum, TympanumWorkspace, WeightFile};
+use sone_infer::{
+    BeatNet as InferBeat, BeatWorkspace, Cochlea, CochleaWorkspace, Tympanum, TympanumWorkspace,
+    WeightFile,
+};
 use sone_models::export::{check_names, to_safetensors, values};
-use sone_models::{BeatNet, BeatOut, TympanumNet, Stft, CochleaNet};
+use sone_models::{BeatNet, BeatOut, CochleaNet, Stft, TympanumNet};
 
 type B = NdArray<f32>;
 
 fn rel_err(want: &[f32], got: &[f32]) -> f32 {
     assert_eq!(want.len(), got.len());
     let scale = want.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-12);
-    want.iter().zip(got).fold(0.0f32, |m, (a, b)| m.max((a - b).abs())) / scale
+    want.iter()
+        .zip(got)
+        .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()))
+        / scale
 }
 
 fn random(rng: &mut Rng, n: usize, a: f32) -> Vec<f32> {
@@ -56,11 +62,20 @@ fn cochlea_parity() {
             let infer = Cochlea::load(WeightFile::from_vec(bytes).unwrap()).unwrap();
             let mut out = vec![[Vec::new(), Vec::new()]; 4];
             infer.separate_chunk(&mut CochleaWorkspace::default(), &l, &r, &mut out);
-            outs.push(out.iter().flat_map(|s| s.iter().flatten().copied()).collect::<Vec<f32>>());
+            outs.push(
+                out.iter()
+                    .flat_map(|s| s.iter().flatten().copied())
+                    .collect::<Vec<f32>>(),
+            );
         }
         // "other" is mixture minus three: compare the three predicted stems
         let n3 = 3 * 2 * len;
-        check(&format!("stems {size}"), &want[..n3], &outs[0][..n3], &outs[1][..n3]);
+        check(
+            &format!("stems {size}"),
+            &want[..n3],
+            &outs[0][..n3],
+            &outs[1][..n3],
+        );
     }
 }
 
@@ -74,13 +89,19 @@ fn tympanum_parity() {
     let t = 120;
     let mut rng = Rng::new(4);
     let mel: Vec<f32> = (0..t * c.n_mels).map(|_| rng.uniform() * 6.0).collect();
-    let out = net.forward(Tensor::from_data(TensorData::new(mel.clone(), [1, t, c.n_mels]), &device));
+    let out = net.forward(Tensor::from_data(
+        TensorData::new(mel.clone(), [1, t, c.n_mels]),
+        &device,
+    ));
     let mut want = values(out.frames);
     want.extend(values(out.key));
     want.extend(values(out.tuning));
     let mut got = Vec::new();
     for half in [false, true] {
-        let tympanum = Tympanum::load(WeightFile::from_vec(to_safetensors("tympanum", &c, &tensors, half).unwrap()).unwrap()).unwrap();
+        let tympanum = Tympanum::load(
+            WeightFile::from_vec(to_safetensors("tympanum", &c, &tensors, half).unwrap()).unwrap(),
+        )
+        .unwrap();
         let (mut f, k, tu) = tympanum.logits(&mut TympanumWorkspace::default(), &mel);
         f.extend(k);
         f.push(tu);
@@ -101,7 +122,8 @@ fn cortex_and_cingulate_parity() {
         let std: Vec<f32> = (0..fa).map(|_| 0.5 + rng.uniform()).collect();
         net.input_a.set(&mean, &std, &device);
         let gn = c.globals();
-        net.input_g.set(&random(&mut rng, gn, 50.0), &vec![7.0; gn], &device);
+        net.input_g
+            .set(&random(&mut rng, gn, 50.0), &vec![7.0; gn], &device);
         let tensors = net.export();
         check_names(&tensors, &c.tensor_shapes()).unwrap();
         assert_eq!(c.num_params(), net.num_params(), "parameter count");
@@ -111,11 +133,18 @@ fn cortex_and_cingulate_parity() {
         let g: Vec<f32> = [128.0f32, 124.0, 1.0, 2.0, 3.5, 1.2, -45.0, 8.0][..gn].to_vec();
         let out = net.forward(
             Tensor::from_data(TensorData::new(a.clone(), [1, c.a_len, fa]), &device),
-            Tensor::from_data(TensorData::new(b.clone(), [1, c.b_len, c.features]), &device),
+            Tensor::from_data(
+                TensorData::new(b.clone(), [1, c.b_len, c.features]),
+                &device,
+            ),
             Tensor::from_data(TensorData::new(g.clone(), [1, gn]), &device),
         );
         let (model, want) = match out {
-            BeatOut::Cortex { recipe, bars, lanes } => {
+            BeatOut::Cortex {
+                recipe,
+                bars,
+                lanes,
+            } => {
                 let mut v = values(recipe);
                 v.extend(values(bars));
                 v.extend(values(burn::tensor::activation::sigmoid(lanes)));
@@ -125,7 +154,10 @@ fn cortex_and_cingulate_parity() {
         };
         let mut got = Vec::new();
         for half in [false, true] {
-            let infer = InferBeat::load(WeightFile::from_vec(to_safetensors(model, &c, &tensors, half).unwrap()).unwrap()).unwrap();
+            let infer = InferBeat::load(
+                WeightFile::from_vec(to_safetensors(model, &c, &tensors, half).unwrap()).unwrap(),
+            )
+            .unwrap();
             got.push(infer.forward_raw(&mut BeatWorkspace::default(), &a, &b, &g));
         }
         check(model, &want, &got[0], &got[1]);
@@ -141,7 +173,10 @@ fn stft_matches_infer() {
     let mut both = l.clone();
     both.extend_from_slice(&r);
     let stft = Stft::<B>::new(n, hop, &device);
-    let spec = stft.forward(Tensor::from_data(TensorData::new(both.clone(), [1, 2, len]), &device));
+    let spec = stft.forward(Tensor::from_data(
+        TensorData::new(both.clone(), [1, 2, len]),
+        &device,
+    ));
     let mut want = Vec::new();
     sone_infer::dsp::Stft::new(n, hop).forward_stereo(&l, &r, &mut want);
     let got = values(spec.clone());

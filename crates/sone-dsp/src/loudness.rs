@@ -23,10 +23,16 @@ fn rbj(kind: &str, g_db: f64, q: f64, fc: f64, rate: f64) -> ([f64; 3], [f64; 3]
                 (a + 1.0) - (a - 1.0) * c - 2.0 * a.sqrt() * alpha,
             ],
         ),
-        _ => ([(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0], [1.0 + alpha, -2.0 * c, 1.0 - alpha]),
+        _ => (
+            [(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0],
+            [1.0 + alpha, -2.0 * c, 1.0 - alpha],
+        ),
     };
     let a0 = a_[0];
-    ([b[0] / a0, b[1] / a0, b[2] / a0], [1.0, a_[1] / a0, a_[2] / a0])
+    (
+        [b[0] / a0, b[1] / a0, b[2] / a0],
+        [1.0, a_[1] / a0, a_[2] / a0],
+    )
 }
 
 /// `scipy.signal.lfilter` of one biquad, stored back as float32 like pyloudnorm's copy of the input.
@@ -44,7 +50,10 @@ fn lfilter_f32(b: [f64; 3], a: [f64; 3], x: &mut [f32]) {
 /// Integrated loudness in LUFS of a stereo signal at `rate`. `-inf` for silence.
 pub fn integrated_loudness(x: &[[f32; 2]], rate: f64) -> f64 {
     let n = x.len();
-    let mut ch: [Vec<f32>; 2] = [x.iter().map(|v| v[0]).collect(), x.iter().map(|v| v[1]).collect()];
+    let mut ch: [Vec<f32>; 2] = [
+        x.iter().map(|v| v[0]).collect(),
+        x.iter().map(|v| v[1]).collect(),
+    ];
     let (bs, as_) = rbj("high_shelf", 4.0, 1.0 / 2f64.sqrt(), 1500.0, rate);
     let (bh, ah) = rbj("high_pass", 0.0, 0.5, 38.0, rate);
     for c in ch.iter_mut() {
@@ -69,10 +78,15 @@ pub fn integrated_loudness(x: &[[f32; 2]], rate: f64) -> f64 {
             *zj = f64::from((1.0 / (t_g * rate)) as f32 * pairwise_sum_f32(&sq));
         }
     }
-    let l: Vec<f64> = (0..num_blocks).map(|j| -0.691 + 10.0 * (z[0][j] + z[1][j]).log10()).collect();
+    let l: Vec<f64> = (0..num_blocks)
+        .map(|j| -0.691 + 10.0 * (z[0][j] + z[1][j]).log10())
+        .collect();
     let gated_mean = |sel: &dyn Fn(f64) -> bool| -> [f64; 2] {
         let js: Vec<usize> = (0..num_blocks).filter(|&j| sel(l[j])).collect();
-        let m = |c: &Vec<f64>| crate::np::pairwise_sum_f64(&js.iter().map(|&j| c[j]).collect::<Vec<_>>()) / js.len() as f64;
+        let m = |c: &Vec<f64>| {
+            crate::np::pairwise_sum_f64(&js.iter().map(|&j| c[j]).collect::<Vec<_>>())
+                / js.len() as f64
+        };
         [m(&z[0]), m(&z[1])]
     };
     let za = gated_mean(&|v| v >= -70.0);

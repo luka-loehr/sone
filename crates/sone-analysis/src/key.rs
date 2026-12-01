@@ -9,9 +9,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::chroma::Chroma;
 
-const MAJ: [f64; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-const MIN: [f64; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
-const NOTE: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const MAJ: [f64; 12] = [
+    6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
+];
+const MIN: [f64; 12] = [
+    6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
+];
+const NOTE: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 /// Camelot number of the major key on each tonic (C = 8B) and of the minor
 /// key on each tonic (A minor = 8A).
 const CAM_MAJ: [u8; 12] = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1];
@@ -57,8 +63,16 @@ pub fn estimate(chroma: &[f64; 12], tuning_cents: f64) -> Key {
     let mut all: Vec<(f64, String, String)> = Vec::with_capacity(24);
     for k in 0..12 {
         let rot = |p: &[f64; 12]| -> [f64; 12] { std::array::from_fn(|i| p[(i + 12 - k) % 12]) };
-        all.push((corr(&rot(&MAJ), chroma), NOTE[k].to_string(), format!("{}B", CAM_MAJ[k])));
-        all.push((corr(&rot(&MIN), chroma), format!("{}m", NOTE[k]), format!("{}A", CAM_MIN[k])));
+        all.push((
+            corr(&rot(&MAJ), chroma),
+            NOTE[k].to_string(),
+            format!("{}B", CAM_MAJ[k]),
+        ));
+        all.push((
+            corr(&rot(&MIN), chroma),
+            format!("{}m", NOTE[k]),
+            format!("{}A", CAM_MIN[k]),
+        ));
     }
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     Key {

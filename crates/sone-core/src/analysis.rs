@@ -70,7 +70,9 @@ impl TrackAnalysis {
 
     /// Indices into `beats` of the downbeats, in bar order.
     pub fn downbeats(&self) -> Vec<usize> {
-        (0..self.beats.len()).filter(|&i| self.beat_idx[i].rem_euclid(4) == i64::from(self.bar_phase)).collect()
+        (0..self.beats.len())
+            .filter(|&i| self.beat_idx[i].rem_euclid(4) == i64::from(self.bar_phase))
+            .collect()
     }
 }
 
@@ -80,7 +82,8 @@ mod tests {
 
     #[test]
     fn every_song_parses() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/analysis/struct");
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/analysis/struct");
         let mut n = 0;
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();

@@ -29,16 +29,32 @@ pub fn gemm(
     if m == 0 || n == 0 {
         return;
     }
-    assert!(k == 0 || (m - 1) * rsa + (k - 1) * csa < a.len(), "gemm: A out of range");
-    assert!(k == 0 || (k - 1) * rsb + (n - 1) * csb < b.len(), "gemm: B out of range");
+    assert!(
+        k == 0 || (m - 1) * rsa + (k - 1) * csa < a.len(),
+        "gemm: A out of range"
+    );
+    assert!(
+        k == 0 || (k - 1) * rsb + (n - 1) * csb < b.len(),
+        "gemm: B out of range"
+    );
     assert!((m - 1) * rsc + n <= c.len(), "gemm: C out of range");
     // SAFETY: the asserts above keep every index of A, B and C inside its slice.
     unsafe {
         matrixmultiply::sgemm(
-            m, k, n, 1.0,
-            a.as_ptr(), rsa as isize, csa as isize,
-            b.as_ptr(), rsb as isize, csb as isize,
-            beta, c.as_mut_ptr(), rsc as isize, 1,
+            m,
+            k,
+            n,
+            1.0,
+            a.as_ptr(),
+            rsa as isize,
+            csa as isize,
+            b.as_ptr(),
+            rsb as isize,
+            csb as isize,
+            beta,
+            c.as_mut_ptr(),
+            rsc as isize,
+            1,
         );
     }
 }
@@ -46,7 +62,17 @@ pub fn gemm(
 /// `out (rows, n) = x (rows, k; row stride xs) · wᵀ (w: (n, k)) + bias`.
 /// `out` has row stride `os` (≥ n) and is written, not accumulated.
 #[allow(clippy::too_many_arguments)]
-pub fn linear(x: &[f32], rows: usize, k: usize, xs: usize, w: &[f32], n: usize, bias: Option<&[f32]>, out: &mut [f32], os: usize) {
+pub fn linear(
+    x: &[f32],
+    rows: usize,
+    k: usize,
+    xs: usize,
+    w: &[f32],
+    n: usize,
+    bias: Option<&[f32]>,
+    out: &mut [f32],
+    os: usize,
+) {
     for r in 0..rows {
         let row = &mut out[r * os..r * os + n];
         match bias {
@@ -58,14 +84,30 @@ pub fn linear(x: &[f32], rows: usize, k: usize, xs: usize, w: &[f32], n: usize, 
 }
 
 /// As [`linear`] into a fresh `(rows, n)` vector.
-pub fn linear_into(x: &[f32], rows: usize, k: usize, w: &[f32], n: usize, bias: Option<&[f32]>, out: &mut Vec<f32>) {
+pub fn linear_into(
+    x: &[f32],
+    rows: usize,
+    k: usize,
+    w: &[f32],
+    n: usize,
+    bias: Option<&[f32]>,
+    out: &mut Vec<f32>,
+) {
     out.clear();
     out.resize(rows * n, 0.0);
     linear(x, rows, k, k, w, n, bias, out, n);
 }
 
 /// `x += y · wᵀ + bias` for `x (rows, n)`, `y (rows, k)`.
-pub fn linear_add(y: &[f32], rows: usize, k: usize, w: &[f32], n: usize, bias: Option<&[f32]>, x: &mut [f32]) {
+pub fn linear_add(
+    y: &[f32],
+    rows: usize,
+    k: usize,
+    w: &[f32],
+    n: usize,
+    bias: Option<&[f32]>,
+    x: &mut [f32],
+) {
     if let Some(b) = bias {
         for row in x[..rows * n].chunks_exact_mut(n) {
             for (v, b) in row.iter_mut().zip(b) {
@@ -87,7 +129,15 @@ pub fn rms_norm_rows(x: &mut [f32], dim: usize, gain: &[f32], eps: f32) {
 }
 
 /// [`rms_norm_rows`] from `src` (row stride `ss`) into `dst` (dense).
-pub fn rms_norm_copy(src: &[f32], rows: usize, dim: usize, ss: usize, gain: &[f32], eps: f32, dst: &mut [f32]) {
+pub fn rms_norm_copy(
+    src: &[f32],
+    rows: usize,
+    dim: usize,
+    ss: usize,
+    gain: &[f32],
+    eps: f32,
+    dst: &mut [f32],
+) {
     for r in 0..rows {
         let row = &src[r * ss..r * ss + dim];
         let k = 1.0 / (sum_squares(row) / dim as f32 + eps).sqrt();
@@ -126,7 +176,8 @@ pub fn erf(x: f32) -> f32 {
     let a = x.abs();
     let t = 1.0 / (1.0 + 0.327_591_1 * a);
     let y = 1.0
-        - t * (0.254_829_6 + t * (-0.284_496_74 + t * (1.421_413_8 + t * (-1.453_152_1 + t * 1.061_405_4))))
+        - t * (0.254_829_6
+            + t * (-0.284_496_74 + t * (1.421_413_8 + t * (-1.453_152_1 + t * 1.061_405_4))))
             * fast_exp(-a * a);
     y.copysign(x)
 }
@@ -134,7 +185,9 @@ pub fn erf(x: f32) -> f32 {
 /// `row = exp(row - max(row))`; returns the sum (the caller divides, after
 /// the product with V: `head_dim` divisions per row instead of `seq`).
 pub fn softmax_unnormalised(row: &mut [f32]) -> f32 {
-    let max = row.iter().fold(f32::NEG_INFINITY, |m, &v| if v > m { v } else { m });
+    let max = row
+        .iter()
+        .fold(f32::NEG_INFINITY, |m, &v| if v > m { v } else { m });
     let mut sum = 0.0f32;
     for v in row.iter_mut() {
         *v = fast_exp(*v - max);
@@ -159,7 +212,9 @@ pub fn fast_exp(x: f32) -> f32 {
     let p = 1.0
         + r * (1.0
             + r * (0.5
-                + r * (0.166_666_67 + r * (0.041_666_668 + r * (0.008_333_452 + r * (0.001_388_949_4 + r * 0.000_198_527_62))))));
+                + r * (0.166_666_67
+                    + r * (0.041_666_668
+                        + r * (0.008_333_452 + r * (0.001_388_949_4 + r * 0.000_198_527_62))))));
     p * f32::from_bits(((n as i32 + 127) as u32) << 23)
 }
 

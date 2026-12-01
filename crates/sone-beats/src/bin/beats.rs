@@ -58,7 +58,9 @@ fn main() -> Result<()> {
         match a.as_str() {
             "--tracks" => tracks = args.next().context("--tracks <dir>")?.into(),
             "--out" => out = Some(args.next().context("--out <dir>")?.into()),
-            "--model" => model_arg = Some(args.next().context("--model <file.safetensors>")?.into()),
+            "--model" => {
+                model_arg = Some(args.next().context("--model <file.safetensors>")?.into())
+            }
             "--focus" => {
                 focus = Some(match args.next().as_deref() {
                     Some("mix-out") => Focus::MixOut,
@@ -71,7 +73,9 @@ fn main() -> Result<()> {
             _ => ids.push(a),
         }
     }
-    let model_path = model_arg.context("--model <beat_this.safetensors> is required (or use `sone transition` for Tympanum)")?;
+    let model_path = model_arg.context(
+        "--model <beat_this.safetensors> is required (or use `sone transition` for Tympanum)",
+    )?;
     let loaded = sone_beats::load_model_file(&model_path)?;
     let model: &BeatThis = &loaded;
     if let Some(dir) = &out {
@@ -86,17 +90,31 @@ fn main() -> Result<()> {
             None => (stream_track(model, &path)?, None),
             Some(f) => {
                 let bytes = std::fs::read(&path).with_context(|| format!("{id}.f32"))?;
-                let audio: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
+                let audio: Vec<f32> = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|&b| f32::from_le_bytes(b))
+                    .collect();
                 drop(bytes);
-                let options = FocusOptions { max_chunks: chunks, ..FocusOptions::default_for(f) };
+                let options = FocusOptions {
+                    max_chunks: chunks,
+                    ..FocusOptions::default_for(f)
+                };
                 let b = sone_beats::track_focus(model, &audio, 2, f, options)?;
-                let span = (b.first().map_or(0.0, |b| b.0), b.last().map_or(0.0, |b| b.0));
+                let span = (
+                    b.first().map_or(0.0, |b| b.0),
+                    b.last().map_or(0.0, |b| b.0),
+                );
                 (b, Some(span))
             }
         };
         let secs = started.elapsed().as_secs_f64();
         if let Some(dir) = &out {
-            let text: String = beats.iter().map(|&(t, d)| format!("{t:.4} {}\n", u8::from(d))).collect();
+            let text: String = beats
+                .iter()
+                .map(|&(t, d)| format!("{t:.4} {}\n", u8::from(d)))
+                .collect();
             std::fs::write(dir.join(format!("{id}.beats")), text)?;
         }
         let reference = tracks.join(format!("{id}.beats"));
@@ -105,7 +123,9 @@ fn main() -> Result<()> {
             let mut rd = Vec::new();
             for line in text.lines() {
                 let mut p = line.split_whitespace();
-                let Some(t) = p.next().and_then(|v| v.parse::<f64>().ok()) else { continue };
+                let Some(t) = p.next().and_then(|v| v.parse::<f64>().ok()) else {
+                    continue;
+                };
                 let flag = p.next().is_some_and(|v| v == "1");
                 // a focus run is compared inside its own span only
                 if let Some((a, b)) = span
@@ -124,13 +144,21 @@ fn main() -> Result<()> {
             sum_b += fb;
             sum_d += fd;
             n += 1;
-            println!("{id} beats {:4} ref {:4} F {fb:.4} down F {fd:.4} secs {secs:.2}", eb.len(), rb.len());
+            println!(
+                "{id} beats {:4} ref {:4} F {fb:.4} down F {fd:.4} secs {secs:.2}",
+                eb.len(),
+                rb.len()
+            );
         } else {
             println!("{id} beats {:4} secs {secs:.2}", beats.len());
         }
     }
     if n > 1 {
-        println!("mean F beats {:.4} downbeats {:.4} over {n}", sum_b / n as f64, sum_d / n as f64);
+        println!(
+            "mean F beats {:.4} downbeats {:.4} over {n}",
+            sum_b / n as f64,
+            sum_d / n as f64
+        );
     }
     Ok(())
 }

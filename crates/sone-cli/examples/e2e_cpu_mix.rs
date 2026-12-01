@@ -10,12 +10,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use sone_analysis::{SongAnalyzer, measure::Block, structure::Beats};
-use sone_beats::grid::{FPS, Grid, OnsetEnvelope, Votes, autocorrelation_period, fit_grid, median_period, prob_at};
+use sone_beats::grid::{
+    FPS, Grid, OnsetEnvelope, Votes, autocorrelation_period, fit_grid, median_period, prob_at,
+};
 use sone_core::{Label, Points, Recipe, Shape, Spec, Stem};
 use sone_dsp::Stretcher;
 use sone_infer::{
-    BeatNet, BeatWorkspace, Cochlea, CochleaWorkspace, Sone, Tympanum, TympanumWorkspace, WeightFile,
-    beat::RECIPE_ORDER,
+    BeatNet, BeatWorkspace, Cochlea, CochleaWorkspace, Sone, Tympanum, TympanumWorkspace,
+    WeightFile, beat::RECIPE_ORDER,
 };
 use sone_plan::PlanOptions;
 use sone_plan::keys::distance as key_distance;
@@ -40,13 +42,13 @@ fn peaks(p: &[f32], thr: f32, min_dist: usize) -> Vec<usize> {
     }
     let mut out: Vec<usize> = Vec::new();
     for idx in cands {
-        if let Some(&last) = out.last() {
-            if idx - last < min_dist {
-                if p[idx] > p[last] {
-                    *out.last_mut().unwrap() = idx;
-                }
-                continue;
+        if let Some(&last) = out.last()
+            && idx - last < min_dist
+        {
+            if p[idx] > p[last] {
+                *out.last_mut().unwrap() = idx;
             }
+            continue;
         }
         out.push(idx);
     }
@@ -55,12 +57,21 @@ fn peaks(p: &[f32], thr: f32, min_dist: usize) -> Vec<usize> {
 
 /// Neuro-symbolic multi-octave comb-grid tracker combining physical spectral flux
 /// (`OnsetEnvelope`) with `Tympanum` 50 Hz beat + downbeat probabilities and F1 peak recall.
-fn fit_neuro_symbolic_beats(mono: &[f32], beat_probs: &[f32], down_probs: &[f32], duration_s: f64) -> Beats {
+fn fit_neuro_symbolic_beats(
+    mono: &[f32],
+    beat_probs: &[f32],
+    down_probs: &[f32],
+    duration_s: f64,
+) -> Beats {
     let mut env = OnsetEnvelope::new(44_100);
     env.push(mono);
     let dur_f = duration_s as f32;
     let span = (dur_f.min(4.0), (dur_f - 2.0).max(dur_f.min(8.0)));
-    let votes = Votes { t0: 0.0, beat: beat_probs, down: down_probs };
+    let votes = Votes {
+        t0: 0.0,
+        beat: beat_probs,
+        down: down_probs,
+    };
 
     let raw_peaks = peaks(beat_probs, 0.32, 10);
     let net_beats: Vec<f32> = raw_peaks.iter().map(|&i| i as f32 / FPS).collect();
@@ -148,7 +159,11 @@ fn fit_neuro_symbolic_beats(mono: &[f32], beat_probs: &[f32], down_probs: &[f32]
                 covered_w += pw;
             }
         }
-        let rec = if eval_peaks.is_empty() { prec } else { covered_w / total_peak_w };
+        let rec = if eval_peaks.is_empty() {
+            prec
+        } else {
+            covered_w / total_peak_w
+        };
         let f1_net = 2.0 * prec * rec / (prec + rec + 1e-6);
 
         let bpm_g = 60.0 / g.period;
@@ -159,7 +174,11 @@ fn fit_neuro_symbolic_beats(mono: &[f32], beat_probs: &[f32], down_probs: &[f32]
         }
     }
 
-    let grid = best.map(|(_, g)| g).unwrap_or(Grid { period: 0.5, phase: 0.0, down: 0 });
+    let grid = best.map(|(_, g)| g).unwrap_or(Grid {
+        period: 0.5,
+        phase: 0.0,
+        down: 0,
+    });
     let (bt, dt) = grid.beats(0.0, dur_f);
     let flagged: Vec<(f64, bool)> = bt
         .into_iter()
@@ -206,7 +225,9 @@ fn sustained_b_vocal_u(b_beats: &[Vec<f32>], b_earliest: f64) -> f64 {
         }
         let first_ok = b_beats[idx].first().copied().unwrap_or(-60.0) > -17.5;
         let all_sung = (0..4).all(|w| b_beats[idx + w].get(7).copied().unwrap_or(0.0) >= 0.5);
-        let loud_cnt = (0..4).filter(|&w| b_beats[idx + w].first().copied().unwrap_or(-60.0) > -17.5).count();
+        let loud_cnt = (0..4)
+            .filter(|&w| b_beats[idx + w].first().copied().unwrap_or(-60.0) > -17.5)
+            .count();
         if first_ok && all_sung && loud_cnt >= 3 {
             return u_beat;
         }
@@ -249,20 +270,18 @@ fn apply_v2_lanes(
             None
         }
     });
-    if recipe == Recipe::VoiceOverBeat {
-        if echo_cut_u.is_none_or(|cu| handoff_u > cu + 1.25) {
-            for s in &mut spec.a.sends {
-                if s.stem == Stem::Vocals {
-                    s.send = vec![
-                        [handoff_u - 0.60, 0.0],
-                        [handoff_u - 0.50, 1.0],
-                        [handoff_u - 0.05, 1.0],
-                        [handoff_u, 0.0],
-                    ];
-                }
+    if recipe == Recipe::VoiceOverBeat && echo_cut_u.is_none_or(|cu| handoff_u > cu + 1.25) {
+        for s in &mut spec.a.sends {
+            if s.stem == Stem::Vocals {
+                s.send = vec![
+                    [handoff_u - 0.60, 0.0],
+                    [handoff_u - 0.50, 1.0],
+                    [handoff_u - 0.05, 1.0],
+                    [handoff_u, 0.0],
+                ];
             }
-            echo_cut_u = Some(handoff_u);
         }
+        echo_cut_u = Some(handoff_u);
     }
 
     let mut a_map: BTreeMap<Stem, Points> = BTreeMap::new();
@@ -276,7 +295,11 @@ fn apply_v2_lanes(
             let j = -A_BEFORE + idx as i64;
             let u = (j as f64 + 0.5) / 4.0;
             let mut ga = clean_gain(row[k]);
-            let mut gb = if u < handoff_u - 0.05 { 0.0 } else { clean_gain(row[4 + k]) };
+            let mut gb = if u < handoff_u - 0.05 {
+                0.0
+            } else {
+                clean_gain(row[4 + k])
+            };
             if recipe == Recipe::VoiceOverBeat {
                 if u < handoff_u - 0.05 {
                     if stem != Stem::Vocals {
@@ -330,6 +353,7 @@ fn apply_v2_lanes(
 
 /// Splice 100% untouched bit-exact original stereo of Song A (before `a_from`) and Song B
 /// (after `b_resume`, tempo-glided back to 1.0x via `Stretcher`) around the stem-rendered transition clip.
+#[allow(clippy::too_many_arguments)]
 fn splice_master_showcase(
     raw_a: &[[f32; 2]],
     raw_b: &[[f32; 2]],
@@ -343,7 +367,9 @@ fn splice_master_showcase(
     let sr = 44_100.0;
     let ga = 10.0f64.powf(a_gain_db / 20.0) as f32;
     let gb = 10.0f64.powf(b_gain_db / 20.0) as f32;
-    let a_from = ((rendered.a_zero_s + spec.clip[0] * rendered.bar_s) * sr).round().max(0.0) as usize;
+    let a_from = ((rendered.a_zero_s + spec.clip[0] * rendered.bar_s) * sr)
+        .round()
+        .max(0.0) as usize;
     let seam = SEAM.min(rendered.audio.len() / 4);
 
     // 1. Untouched Song A master lead-in
@@ -362,7 +388,10 @@ fn splice_master_showcase(
         if i < seam && a_end + i < raw_a.len() {
             let w = 0.5 * (1.0 - (std::f32::consts::PI * i as f32 / seam as f32).cos());
             let af = raw_a[a_end + i];
-            out.push([af[0] * ga * (1.0 - w) + cf[0] * w, af[1] * ga * (1.0 - w) + cf[1] * w]);
+            out.push([
+                af[0] * ga * (1.0 - w) + cf[0] * w,
+                af[1] * ga * (1.0 - w) + cf[1] * w,
+            ]);
         } else {
             out.push(cf);
         }
@@ -371,7 +400,12 @@ fn splice_master_showcase(
     // 3. Untouched Song B master follow-out (gliding smoothly from `rendered.ratio` back to `1.0`)
     let bar_b = rendered.bar_s / rendered.ratio;
     let u_seam = spec.clip[1] - seam as f64 / sr / rendered.bar_s;
-    let seg = spec.b.segments.iter().rev().find(|s| s.u0 <= u_seam && s.u1.is_none_or(|u1| u_seam < u1));
+    let seg = spec
+        .b
+        .segments
+        .iter()
+        .rev()
+        .find(|s| s.u0 <= u_seam && s.u1.is_none_or(|u1| u_seam < u1));
     let bars_b = seg.map_or(u_seam, |s| s.src + (u_seam - s.u0));
     let b_resume = ((rendered.b_zero_s + bars_b * bar_b) * sr).round().max(0.0) as usize;
 
@@ -391,7 +425,10 @@ fn splice_master_showcase(
                 let p = (b_tail.len() as f64 / glide_frames.max(1) as f64).min(1.0);
                 let cur_ratio = rendered.ratio + (1.0 - rendered.ratio) * p;
                 stretcher.set_ratio(cur_ratio);
-                let chunk: Vec<f32> = raw_b[read..read + 2048].iter().flat_map(|f| [f[0] * gb, f[1] * gb]).collect();
+                let chunk: Vec<f32> = raw_b[read..read + 2048]
+                    .iter()
+                    .flat_map(|f| [f[0] * gb, f[1] * gb])
+                    .collect();
                 let made = stretcher.process(&chunk);
                 b_tail.extend(made.as_chunks::<2>().0.iter().copied());
                 read += 2048;
@@ -403,7 +440,8 @@ fn splice_master_showcase(
                 let w = 0.5 * (1.0 - (std::f32::consts::PI * i as f32 / seam as f32).cos());
                 let cf = out[clip_tail_start + i];
                 let bf = b_tail[i];
-                out[clip_tail_start + i] = [cf[0] * (1.0 - w) + bf[0] * w, cf[1] * (1.0 - w) + bf[1] * w];
+                out[clip_tail_start + i] =
+                    [cf[0] * (1.0 - w) + bf[0] * w, cf[1] * (1.0 - w) + bf[1] * w];
             }
             out.extend_from_slice(&b_tail[seam..b_tail.len().min(want_out)]);
         }
@@ -454,7 +492,14 @@ fn analyze_raw_song_cpu(
         let win24 = ((24 * 44_100) / hop * hop).min((n / hop) * hop);
         let mut sep_win: Vec<[Vec<f32>; 2]> = vec![[Vec::new(), Vec::new()]; 4];
         let t_w24 = Instant::now();
-        cochlea_net.separate(stems_ws, &left[..win24], &right[..win24], chunk, overlap, &mut sep_win);
+        cochlea_net.separate(
+            stems_ws,
+            &left[..win24],
+            &right[..win24],
+            chunk,
+            overlap,
+            &mut sep_win,
+        );
         Some(t_w24.elapsed().as_secs_f64())
     } else {
         None
@@ -469,7 +514,11 @@ fn analyze_raw_song_cpu(
     // 3. SongAnalyzer on CPU
     let t_an = Instant::now();
     let mono_stems: Vec<Vec<f32>> = (0..4)
-        .map(|s| (0..n).map(|i| 0.5 * (sep[s][0][i] + sep[s][1][i])).collect())
+        .map(|s| {
+            (0..n)
+                .map(|i| 0.5 * (sep[s][0][i] + sep[s][1][i]))
+                .collect()
+        })
         .collect();
     let mut analyzer = SongAnalyzer::new(id, beats, duration_s);
     for i in (0..n).step_by(16_384) {
@@ -481,10 +530,13 @@ fn analyze_raw_song_cpu(
             other: &mono_stems[3][i..j],
         });
     }
-    let song = analyzer.finish().with_context(|| format!("SongAnalyzer failed on {id}"))?;
+    let song = analyzer
+        .finish()
+        .with_context(|| format!("SongAnalyzer failed on {id}"))?;
     let analyse_s = t_an.elapsed().as_secs_f64();
 
-    let stems_arr: [Vec<[f32; 2]>; 4] = std::array::from_fn(|s| (0..n).map(|i| [sep[s][0][i], sep[s][1][i]]).collect());
+    let stems_arr: [Vec<[f32; 2]>; 4] =
+        std::array::from_fn(|s| (0..n).map(|i| [sep[s][0][i], sep[s][1][i]]).collect());
     let lufs = MemoryStems::measure_lufs(&stems_arr);
     let mem_stems = MemoryStems {
         id: id.to_string(),
@@ -513,19 +565,37 @@ fn main() -> Result<()> {
     let pos_args: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let exports = Path::new(pos_args.first().map(|s| s.as_str()).unwrap_or("exports"));
     let stems_dir = Path::new(pos_args.get(1).map(|s| s.as_str()).unwrap_or("data/stems"));
-    let out_dir = PathBuf::from(pos_args.get(2).map(|s| s.as_str()).unwrap_or("out/e2e_mixes"));
+    let out_dir = PathBuf::from(
+        pos_args
+            .get(2)
+            .map(|s| s.as_str())
+            .unwrap_or("out/e2e_mixes"),
+    );
     let max_pairs: usize = pos_args.get(3).and_then(|s| s.parse().ok()).unwrap_or(10);
     std::fs::create_dir_all(&out_dir)?;
 
-    let bundle_path = ["sone-pro-f16.safetensors", "sone-v2-base-f16.safetensors", "sone-6.5M-f16.safetensors", "model.safetensors"]
-        .into_iter()
-        .map(|name| exports.join(name))
-        .find(|p| p.exists());
+    let bundle_path = [
+        "sone-pro-f16.safetensors",
+        "sone-v2-base-f16.safetensors",
+        "sone-6.5M-f16.safetensors",
+        "model.safetensors",
+    ]
+    .into_iter()
+    .map(|name| exports.join(name))
+    .find(|p| p.exists());
 
     let (tympanum, cochlea_net, plan_net, crit_net) = if let Some(bp) = bundle_path {
-        println!("Loading unified Sone single-file bundle from {}...", bp.display());
+        println!(
+            "Loading unified Sone single-file bundle from {}...",
+            bp.display()
+        );
         let bundle = Sone::load(WeightFile::from_vec(std::fs::read(&bp)?)?)?;
-        (bundle.tympanum, bundle.cochlea, bundle.cortex, bundle.cingulate)
+        (
+            bundle.tympanum,
+            bundle.cochlea,
+            bundle.cortex,
+            bundle.cingulate,
+        )
     } else {
         let ear_path = exports.join("sone-tympanum-f16.safetensors");
         let stems_path = exports.join("sone-cochlea-f16.safetensors");
@@ -540,7 +610,9 @@ fn main() -> Result<()> {
     };
     let fast_scan_path = Path::new("exports/sone-cochlea-f16.safetensors");
     let struct_cochlea_opt = if cochlea_net.config.n_fft == 4096 && fast_scan_path.exists() {
-        Some(Cochlea::load(WeightFile::from_vec(std::fs::read(fast_scan_path)?)?)?)
+        Some(Cochlea::load(WeightFile::from_vec(std::fs::read(
+            fast_scan_path,
+        )?)?)?)
     } else {
         None
     };
@@ -556,7 +628,11 @@ fn main() -> Result<()> {
         .map(|e| e.file_name().to_string_lossy().to_string())
         .collect();
     song_ids.sort();
-    println!("Discovered {} raw stereo songs in {}", song_ids.len(), stems_dir.display());
+    println!(
+        "Discovered {} raw stereo songs in {}",
+        song_ids.len(),
+        stems_dir.display()
+    );
 
     if ear_only {
         for id in &song_ids {
@@ -570,7 +646,8 @@ fn main() -> Result<()> {
             let beats = fit_neuro_symbolic_beats(&mono, &bp, &dp, dur);
             let el = t0.elapsed().as_secs_f64();
             let bpm = if beats.times.len() >= 2 {
-                60.0 * (beats.times.len() - 1) as f64 / (beats.times.last().unwrap() - beats.times[0]).max(1e-6)
+                60.0 * (beats.times.len() - 1) as f64
+                    / (beats.times.last().unwrap() - beats.times[0]).max(1e-6)
             } else {
                 0.0
             };
@@ -587,7 +664,10 @@ fn main() -> Result<()> {
 
     let mut songs: Vec<(String, AnalyzedSong)> = Vec::with_capacity(song_ids.len());
     if let Some(first_id) = song_ids.first() {
-        println!("Analyzing raw stereo song [1/{}] {first_id} on 1 CPU thread (uncontended benchmark)...", song_ids.len());
+        println!(
+            "Analyzing raw stereo song [1/{}] {first_id} on 1 CPU thread (uncontended benchmark)...",
+            song_ids.len()
+        );
         let raw = raw_stereo_from_song_dir(&stems_dir.join(first_id))?;
         let hop_p = cochlea_net.config.hop;
         let win24 = ((24 * 44_100) / hop_p * hop_p).min((raw.len() / hop_p) * hop_p);
@@ -595,11 +675,26 @@ fn main() -> Result<()> {
         let r24: Vec<f32> = raw[..win24].iter().map(|s| s[1]).collect();
         let mut sep24: Vec<[Vec<f32>; 2]> = vec![[Vec::new(), Vec::new()]; 4];
         let t_w24 = Instant::now();
-        cochlea_net.separate(&mut stems_ws, &l24, &r24, (8 * 44_100 / hop_p) * hop_p, (44_100 / hop_p) * hop_p, &mut sep24);
+        cochlea_net.separate(
+            &mut stems_ws,
+            &l24,
+            &r24,
+            (8 * 44_100 / hop_p) * hop_p,
+            (44_100 / hop_p) * hop_p,
+            &mut sep24,
+        );
         let measured_win24_s = t_w24.elapsed().as_secs_f64();
 
         let mut scan_ws = CochleaWorkspace::default();
-        let mut an = analyze_raw_song_cpu(first_id, raw, &tympanum, &mut ear_ws, scan_cochlea, &mut scan_ws, false)?;
+        let mut an = analyze_raw_song_cpu(
+            first_id,
+            raw,
+            &tympanum,
+            &mut ear_ws,
+            scan_cochlea,
+            &mut scan_ws,
+            false,
+        )?;
         an.stems_win24_s = measured_win24_s;
         println!(
             "  -> {first_id} ({:.1}s): Tympanum+Grid {:.2}s ({:.3}x RT) | Cochlea-24s {:.2}s ({:.3}x RT) | Analyze {:.2}s | BPM={:.2} Key={}",
@@ -617,10 +712,15 @@ fn main() -> Result<()> {
     let ref_win24_s = songs.first().map(|(_, s)| s.stems_win24_s).unwrap_or(22.5);
     if song_ids.len() > 1 {
         let rest = &song_ids[1..];
-        let n_threads = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(2).min(rest.len()).max(1);
+        let n_threads = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(2)
+            .min(rest.len())
+            .max(1);
         let next_idx = std::sync::atomic::AtomicUsize::new(0);
         let total = song_ids.len();
-        let results: std::sync::Mutex<Vec<(usize, String, AnalyzedSong)>> = std::sync::Mutex::new(Vec::with_capacity(rest.len()));
+        let results: std::sync::Mutex<Vec<(usize, String, AnalyzedSong)>> =
+            std::sync::Mutex::new(Vec::with_capacity(rest.len()));
         std::thread::scope(|s| -> Result<()> {
             let mut handles = Vec::with_capacity(n_threads);
             for _ in 0..n_threads {
@@ -692,11 +792,11 @@ fn main() -> Result<()> {
                     max_stretch_pct: stretch_lim,
                     ..PlanOptions::default()
                 };
-                if let Ok(p) = sone_plan::plan(&sa.table, &sb.table, &opt) {
-                    if !p.spec.no_sync {
-                        found_plan = Some(p);
-                        break;
-                    }
+                if let Ok(p) = sone_plan::plan(&sa.table, &sb.table, &opt)
+                    && !p.spec.no_sync
+                {
+                    found_plan = Some(p);
+                    break;
                 }
             }
             let Some(rule_plan) = found_plan else {
@@ -714,7 +814,11 @@ fn main() -> Result<()> {
                 rec,
                 stretch_pct,
                 kd,
-                Label { good: 1, issues: vec![], source: "e2e".into() },
+                Label {
+                    good: 1,
+                    issues: vec![],
+                    source: "e2e".into(),
+                },
             );
 
             let t_p = Instant::now();
@@ -729,7 +833,14 @@ fn main() -> Result<()> {
                 let cand_r = RECIPE_ORDER[ri];
                 for sb_delta in [0.0f32, -2.0, 2.0] {
                     let cand_start = (ai_p.start_bars + sb_delta).clamp(4.0, 16.0);
-                    let cand_spec = apply_v2_lanes(&rule_plan.spec, &base_ex.b_beats, &ai_p.lanes, cand_r, cand_start, ai_p.swap_bars);
+                    let cand_spec = apply_v2_lanes(
+                        &rule_plan.spec,
+                        &base_ex.b_beats,
+                        &ai_p.lanes,
+                        cand_r,
+                        cand_start,
+                        ai_p.swap_bars,
+                    );
                     let cand_ex = example_from_spec(
                         &cand_spec.id,
                         &cand_spec,
@@ -738,15 +849,31 @@ fn main() -> Result<()> {
                         cand_r,
                         stretch_pct,
                         kd,
-                        Label { good: 1, issues: vec![], source: "e2e".into() },
+                        Label {
+                            good: 1,
+                            issues: vec![],
+                            source: "e2e".into(),
+                        },
                     );
                     let crit = crit_net.cingulate(&mut beat_ws, &cand_ex);
                     let worst_defect = crit.issues.iter().map(|&(_, p)| p).fold(0.0f32, f32::max);
                     let stretch_pen = 0.008 * (stretch_pct.abs() - 2.5).max(0.0);
                     let key_pen = if kd >= 2 { 0.03 } else { 0.0 };
-                    let rank_score = crit.good + 0.12 * ai_p.recipe_probs[ri] - 0.25 * worst_defect - stretch_pen - key_pen;
-                    if best_cand.as_ref().is_none_or(|(bs, _, _, _, _)| rank_score > *bs) {
-                        best_cand = Some((rank_score, cand_spec, cand_r, ai_p.recipe_probs[ri], crit.good));
+                    let rank_score = crit.good + 0.12 * ai_p.recipe_probs[ri]
+                        - 0.25 * worst_defect
+                        - stretch_pen
+                        - key_pen;
+                    if best_cand
+                        .as_ref()
+                        .is_none_or(|(bs, _, _, _, _)| rank_score > *bs)
+                    {
+                        best_cand = Some((
+                            rank_score,
+                            cand_spec,
+                            cand_r,
+                            ai_p.recipe_probs[ri],
+                            crit.good,
+                        ));
                     }
                 }
             }
@@ -768,7 +895,11 @@ fn main() -> Result<()> {
     }
 
     cands.sort_by(|a, b| b.rank_score.total_cmp(&a.rank_score));
-    println!("Evaluated {} syncable candidate transitions across {} songs", cands.len(), songs.len());
+    println!(
+        "Evaluated {} syncable candidate transitions across {} songs",
+        cands.len(),
+        songs.len()
+    );
 
     let mut count_a = vec![0usize; songs.len()];
     let mut count_b = vec![0usize; songs.len()];
@@ -787,16 +918,29 @@ fn main() -> Result<()> {
             if made >= max_pairs {
                 break;
             }
-            let next_pos = cands.iter().enumerate().filter(|(_, c)| {
-                !chosen_pairs.contains(&(c.a_idx, c.b_idx))
-                    && count_a[c.a_idx] < pass_cap
-                    && count_b[c.b_idx] < pass_cap
-                    && (pass_cap >= 3 || !chosen_pairs.contains(&(c.b_idx, c.a_idx)))
-            }).max_by(|(_, x), (_, y)| {
-                let bx = if *recipe_seen.get(&format!("{:?}", x.recipe)).unwrap_or(&0) == 0 { 0.035 } else { 0.0 };
-                let by = if *recipe_seen.get(&format!("{:?}", y.recipe)).unwrap_or(&0) == 0 { 0.035 } else { 0.0 };
-                (x.rank_score + bx).total_cmp(&(y.rank_score + by))
-            }).map(|(i, _)| i);
+            let next_pos = cands
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| {
+                    !chosen_pairs.contains(&(c.a_idx, c.b_idx))
+                        && count_a[c.a_idx] < pass_cap
+                        && count_b[c.b_idx] < pass_cap
+                        && (pass_cap >= 3 || !chosen_pairs.contains(&(c.b_idx, c.a_idx)))
+                })
+                .max_by(|(_, x), (_, y)| {
+                    let bx = if *recipe_seen.get(&format!("{:?}", x.recipe)).unwrap_or(&0) == 0 {
+                        0.035
+                    } else {
+                        0.0
+                    };
+                    let by = if *recipe_seen.get(&format!("{:?}", y.recipe)).unwrap_or(&0) == 0 {
+                        0.035
+                    } else {
+                        0.0
+                    };
+                    (x.rank_score + bx).total_cmp(&(y.rank_score + by))
+                })
+                .map(|(i, _)| i);
 
             let Some(ci) = next_pos else {
                 break;
@@ -809,14 +953,27 @@ fn main() -> Result<()> {
                 let chunk_p = (8 * 44_100 / hop_p) * hop_p;
                 let overlap_p = (44_100 / hop_p) * hop_p;
 
-                let win_for = |song_idx: usize, anchor_bar: usize, before_s: f64, after_s: f64| -> Option<(usize, usize)> {
+                let win_for = |song_idx: usize,
+                               anchor_bar: usize,
+                               before_s: f64,
+                               after_s: f64|
+                 -> Option<(usize, usize)> {
                     let (_, s) = &songs[song_idx];
                     let n = s.raw.len();
-                    let t_anc = s.table.bars.get(anchor_bar).and_then(|&bi| s.table.times.get(bi)).copied().unwrap_or(0.5 * s.duration_s);
+                    let t_anc = s
+                        .table
+                        .bars
+                        .get(anchor_bar)
+                        .and_then(|&bi| s.table.times.get(bi))
+                        .copied()
+                        .unwrap_or(0.5 * s.duration_s);
                     let s0 = (((t_anc - before_s).max(0.0) * 44_100.0) as usize / hop_p) * hop_p;
                     let s1_raw = (((t_anc + after_s) * 44_100.0) as usize).min(n);
                     let s1 = ((s1_raw / hop_p) * hop_p).max((s0 + hop_p).min(n)).min(n);
-                    if upgraded_ranges[song_idx].iter().any(|&(a, b)| a <= s0 && b >= s1) {
+                    if upgraded_ranges[song_idx]
+                        .iter()
+                        .any(|&(a, b)| a <= s0 && b >= s1)
+                    {
                         None
                     } else {
                         Some((s0, s1))
@@ -825,8 +982,10 @@ fn main() -> Result<()> {
 
                 let job_a = win_for(cand.a_idx, cand.spec.a.anchor_bar, 48.0, 28.0);
                 let job_b = win_for(cand.b_idx, cand.spec.b.anchor_bar, 36.0, 36.0);
-                let raw_a_slice = job_a.map(|(s0, s1)| (s0, s1, songs[cand.a_idx].1.raw[s0..s1].to_vec()));
-                let raw_b_slice = job_b.map(|(s0, s1)| (s0, s1, songs[cand.b_idx].1.raw[s0..s1].to_vec()));
+                let raw_a_slice =
+                    job_a.map(|(s0, s1)| (s0, s1, songs[cand.a_idx].1.raw[s0..s1].to_vec()));
+                let raw_b_slice =
+                    job_b.map(|(s0, s1)| (s0, s1, songs[cand.b_idx].1.raw[s0..s1].to_vec()));
                 let cochlea_ref = &cochlea_net;
 
                 let (sep_a_opt, sep_b_opt) = std::thread::scope(|sc| {
@@ -879,7 +1038,12 @@ fn main() -> Result<()> {
             spec.b.trim_db += b_gain_db - (pair_lufs - sb.mem_stems.lufs());
 
             let t_r = Instant::now();
-            let rendered = match sone_render::render_with(&spec, &sa.mem_stems, &sb.mem_stems, &RenderOptions::default()) {
+            let rendered = match sone_render::render_with(
+                &spec,
+                &sa.mem_stems,
+                &sb.mem_stems,
+                &RenderOptions::default(),
+            ) {
                 Ok(r) => r,
                 Err(e) => {
                     println!("  [skip] {} -> {}: render error: {e:#}", id_a, id_b);
@@ -889,15 +1053,23 @@ fn main() -> Result<()> {
             let drift = rendered.report.drift_ms();
             let lag = rendered.report.lag_ms();
             if drift.abs() > sone_render::MAX_DRIFT_MS || lag.abs() > sone_render::MAX_LAG_MS {
-                println!("  [skip] {} -> {}: drift={:+.1}ms lag={:+.1}ms", id_a, id_b, drift, lag);
+                println!(
+                    "  [skip] {} -> {}: drift={:+.1}ms lag={:+.1}ms",
+                    id_a, id_b, drift, lag
+                );
                 continue;
             }
-            let showcase_audio = splice_master_showcase(&sa.raw, &sb.raw, a_gain_db, b_gain_db, &rendered, &spec, 8.0, 8.0);
+            let showcase_audio = splice_master_showcase(
+                &sa.raw, &sb.raw, a_gain_db, b_gain_db, &rendered, &spec, 8.0, 8.0,
+            );
             let render_s = t_r.elapsed().as_secs_f64();
 
             let wav_path = out_dir.join(format!("{}.wav", spec.id));
             files::write_wav16(&wav_path, &showcase_audio)?;
-            std::fs::write(out_dir.join(format!("{}.spec.json", spec.id)), serde_json::to_string_pretty(&[&spec])?)?;
+            std::fs::write(
+                out_dir.join(format!("{}.spec.json", spec.id)),
+                serde_json::to_string_pretty(&[&spec])?,
+            )?;
 
             count_a[cand.a_idx] += 1;
             count_b[cand.b_idx] += 1;
@@ -948,7 +1120,13 @@ fn main() -> Result<()> {
         }
     }
 
-    std::fs::write(out_dir.join("e2e_benchmark.json"), serde_json::to_string_pretty(&bench_rows)?)?;
-    println!("Completed {made} end-to-end CPU mixes -> {}", out_dir.display());
+    std::fs::write(
+        out_dir.join("e2e_benchmark.json"),
+        serde_json::to_string_pretty(&bench_rows)?,
+    )?;
+    println!(
+        "Completed {made} end-to-end CPU mixes -> {}",
+        out_dir.display()
+    );
     Ok(())
 }

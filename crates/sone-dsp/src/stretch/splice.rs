@@ -86,7 +86,12 @@ impl SpliceStretcher {
 
     /// Feeds interleaved stereo input, returns the interleaved output that is ready.
     pub(super) fn process(&mut self, input: &[f32]) -> Vec<f32> {
-        let frames: Vec<[f32; 2]> = input.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
+        let frames: Vec<[f32; 2]> = input
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| [c[0], c[1]])
+            .collect();
         self.push_frames(&frames);
         let mut out = Vec::new();
         while self.ready() {
@@ -146,7 +151,11 @@ impl SpliceStretcher {
 
     /// How far the input is known to the planner (samples and attacks).
     fn known_until(&self) -> i64 {
-        if self.finished { i64::MAX / 4 } else { self.detector.done_until().min(self.input_len) }
+        if self.finished {
+            i64::MAX / 4
+        } else {
+            self.detector.done_until().min(self.input_len)
+        }
     }
 
     pub(super) fn ready(&self) -> bool {
@@ -173,9 +182,12 @@ impl SpliceStretcher {
             self.buf.pop_front();
             self.base += 1;
         }
-        while self.onsets.front().is_some_and(|o| o.pos + POST < keep_from) {
+        while self
+            .onsets
+            .front()
+            .is_some_and(|o| o.pos + POST < keep_from)
+        {
             self.onsets.pop_front();
         }
     }
 }
-

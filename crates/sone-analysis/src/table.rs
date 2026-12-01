@@ -80,7 +80,10 @@ pub struct BarPhase {
 impl BarPhase {
     /// Shift the check finds for bar `b` (its section's, else the song's).
     pub fn shift_of(&self, b: usize) -> i8 {
-        self.sections.iter().find(|s| s.0 <= b && b <= s.1).map_or(self.shift, |s| s.2.shift)
+        self.sections
+            .iter()
+            .find(|s| s.0 <= b && b <= s.1)
+            .map_or(self.shift, |s| s.2.shift)
     }
 }
 
@@ -98,7 +101,12 @@ fn add_profile(total: &mut Profile, p: &Profile) {
 /// `from..to` in which the drums play, each window on its own local grid
 /// (fitted on the window's bars when `local`, else within 16 bars as
 /// phasecheck.py does).
-fn windows_profile(p: &Prepared, from: usize, to: usize, local: bool) -> (Profile, Vec<(usize, Phase)>) {
+fn windows_profile(
+    p: &Prepared,
+    from: usize,
+    to: usize,
+    local: bool,
+) -> (Profile, Vec<(usize, Phase)>) {
     let s = &p.structure;
     let rows = &s.json.bars;
     let to = to.min(rows.len());
@@ -133,13 +141,20 @@ pub fn song_phase(p: &Prepared) -> BarPhase {
     let s = &p.structure;
     let (total, windows) = windows_profile(p, 0, s.json.bars.len(), true);
     let song = decide(&total);
-    let shift = if song.shift != 0 && song.confidence < APPLY_CONFIDENCE { 0 } else { song.shift };
+    let shift = if song.shift != 0 && song.confidence < APPLY_CONFIDENCE {
+        0
+    } else {
+        song.shift
+    };
     // the tracker's flagged position per bar (None: no flag or several)
     let flagged: Vec<Option<i64>> = s
         .down
         .windows(2)
         .map(|w| {
-            let pos: Vec<i64> = (w[0]..w[1]).filter(|&i| s.flags[i]).map(|i| s.idx[i] - s.idx[w[0]]).collect();
+            let pos: Vec<i64> = (w[0]..w[1])
+                .filter(|&i| s.flags[i])
+                .map(|i| s.idx[i] - s.idx[w[0]])
+                .collect();
             (pos.len() == 1).then(|| pos[0])
         })
         .collect();
@@ -167,13 +182,21 @@ pub fn song_phase(p: &Prepared) -> BarPhase {
             let (prof, _) = windows_profile(p, first, last + 1, true);
             let verdict = decide(&prof);
             let wanted = if pos == 3 { -1 } else { pos as i8 };
-            if verdict.shift == wanted && verdict.confidence >= APPLY_CONFIDENCE && prof.n.iter().all(|&n| n > 0) {
+            if verdict.shift == wanted
+                && verdict.confidence >= APPLY_CONFIDENCE
+                && prof.n.iter().all(|&n| n > 0)
+            {
                 sections.push((first, last, verdict));
             }
         }
         b = last + 1;
     }
-    BarPhase { song, shift, sections, windows }
+    BarPhase {
+        song,
+        shift,
+        sections,
+        windows,
+    }
 }
 
 /// Assemble the table, the analysis' bar lines moved by the phase check.
@@ -184,13 +207,19 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
     // table bar k is analysis bar k (never renumbered), moved by its
     // section's shift or else the song's
     let last_bar = down.len().saturating_sub(2);
-    let bar_k: Vec<i64> = down.iter().enumerate().map(|(b, &i)| idx[i] + i64::from(phase.shift_of(b.min(last_bar)))).collect();
+    let bar_k: Vec<i64> = down
+        .iter()
+        .enumerate()
+        .map(|(b, &i)| idx[i] + i64::from(phase.shift_of(b.min(last_bar))))
+        .collect();
     let k_first = idx[0].min(bar_k[0]);
     let k_last = (*idx.last().expect("beats")).max(*bar_k.last().expect("bars"));
     // the local grid of every analysis bar, anchored on its own downbeat and
     // fitted within two bars: wider fits break where the tempo changes (or
     // the tracker switches to double time) inside their span
-    let grids: Vec<Grid> = (0..down.len()).map(|b| grid(s, &p.env, b, TABLE_SPAN_BARS, 0, None)).collect();
+    let grids: Vec<Grid> = (0..down.len())
+        .map(|b| grid(s, &p.env, b, TABLE_SPAN_BARS, 0, None))
+        .collect();
     let old_down_k: Vec<i64> = down.iter().map(|&i| idx[i]).collect();
     // the tracker's own beat per beat number
     let mut tracked: Vec<Option<f64>> = vec![None; (k_last - k_first + 1) as usize];
@@ -207,15 +236,20 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
     // beats rather than a line that fits none of them
     let steady: Vec<bool> = (0..down.len())
         .map(|b| {
-            (k_first..=k_last)
-                .filter(|&k| bar_of(k) == b)
-                .all(|k| tracked[(k - k_first) as usize].is_none_or(|t| (t - grids[b].at((k - old_down_k[b]) as f64)).abs() <= STEADY_S))
+            (k_first..=k_last).filter(|&k| bar_of(k) == b).all(|k| {
+                tracked[(k - k_first) as usize]
+                    .is_none_or(|t| (t - grids[b].at((k - old_down_k[b]) as f64)).abs() <= STEADY_S)
+            })
         })
         .collect();
     let mut times: Vec<Option<f64>> = (k_first..=k_last)
         .map(|k| {
             let b = bar_of(k);
-            if steady[b] { Some(grids[b].at((k - old_down_k[b]) as f64)) } else { tracked[(k - k_first) as usize] }
+            if steady[b] {
+                Some(grids[b].at((k - old_down_k[b]) as f64))
+            } else {
+                tracked[(k - k_first) as usize]
+            }
         })
         .collect();
     // beats the tracker missed in an unsteady bar: between their neighbours
@@ -244,7 +278,13 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
             Err(b) => (i - bars[b - 1]).min(3) as u8,
         })
         .collect();
-    let end_of = |i: usize| if i + 1 < n { times[i + 1] } else { times[i] + (times[i] - times[i.max(1) - 1]).max(0.2) };
+    let end_of = |i: usize| {
+        if i + 1 < n {
+            times[i + 1]
+        } else {
+            times[i] + (times[i] - times[i.max(1) - 1]).max(0.2)
+        }
+    };
     let loud = s.loud;
     let v16 = voice::sixteenths(&p.m, &times, line_ref_db);
     let (line_ends, line_starts) = voice::lines(&v16);
@@ -252,13 +292,24 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
     for &e in &line_ends {
         ends_in_beat[e / 4] = true;
     }
-    let lanes = [Lane::Vocals, Lane::Drums, Lane::Kick, Lane::Hats, Lane::Bass, Lane::Other, Lane::Mix];
+    let lanes = [
+        Lane::Vocals,
+        Lane::Drums,
+        Lane::Kick,
+        Lane::Hats,
+        Lane::Bass,
+        Lane::Other,
+        Lane::Mix,
+    ];
     let nov = &s.json.novelty;
     let phrase8 = i64::from(s.json.phrase8);
     let mut features = Vec::with_capacity(n);
     for i in 0..n {
         let (t0, t1) = (times[i], end_of(i));
-        let mut f: Vec<f32> = lanes.iter().map(|&l| ((p.m.level_db(l, t0, t1) - loud).max(-60.0)) as f32).collect();
+        let mut f: Vec<f32> = lanes
+            .iter()
+            .map(|&l| ((p.m.level_db(l, t0, t1) - loud).max(-60.0)) as f32)
+            .collect();
         let vocal = p.m.level_db(Lane::Vocals, t0, t1) - loud;
         f.push(f32::from(u8::from(vocal > s.vref - 14.0)));
         f.push(f32::from(u8::from(ends_in_beat[i])));
@@ -269,10 +320,20 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
         };
         f.push((bar - phrase8).rem_euclid(8) as f32 / 7.0);
         let on_bar_line = bars.binary_search(&i).is_ok();
-        f.push(if on_bar_line && bar >= 0 && (bar as usize) < nov.len() { (nov[bar as usize] / 100.0).min(1.0) } else { 0.0 });
+        f.push(if on_bar_line && bar >= 0 && (bar as usize) < nov.len() {
+            (nov[bar as usize] / 100.0).min(1.0)
+        } else {
+            0.0
+        });
         let c = p.chroma_bov.energy(t0, t1);
         let sum: f64 = c.iter().sum();
-        f.extend(c.iter().map(|&v| if sum > 1e-9 { (v / sum) as f32 } else { 1.0 / 12.0 }));
+        f.extend(c.iter().map(|&v| {
+            if sum > 1e-9 {
+                (v / sum) as f32
+            } else {
+                1.0 / 12.0
+            }
+        }));
         features.push(f);
     }
     BeatTable {
@@ -283,7 +344,11 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
         times,
         beat_in_bar,
         beat_shift: phase.shift,
-        phase_confidence: if phase.shift == phase.song.shift { phase.song.confidence } else { 0.25 },
+        phase_confidence: if phase.shift == phase.song.shift {
+            phase.song.confidence
+        } else {
+            0.25
+        },
         bars,
         phrase8: s.json.phrase8,
         key: key.key.clone(),
@@ -302,6 +367,9 @@ pub fn beat_table(p: &Prepared, phase: &BarPhase, key: &Key, line_ref_db: f64) -
 /// the bars' vocal levels, dB full scale.
 pub fn sung_level(p: &Prepared) -> f64 {
     let bars = &p.structure.bar_times;
-    let db: Vec<f64> = bars.windows(2).map(|w| p.m.seg_db(Lane::Vocals, w[0], w[1])).collect();
+    let db: Vec<f64> = bars
+        .windows(2)
+        .map(|w| p.m.seg_db(Lane::Vocals, w[0], w[1]))
+        .collect();
     percentile(&db, 85.0)
 }

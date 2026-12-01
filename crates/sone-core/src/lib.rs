@@ -18,7 +18,9 @@ pub use beats::BeatTable;
 pub use event::{Event, Stats, TtsSlot};
 pub use example::{Example, Label, Measures};
 pub use issue::Issue;
-pub use spec::{AlignPairs, Deck, Points, Recipe, Segment, Send, SendKind, Shape, Spec, Stem, Step};
+pub use spec::{
+    AlignPairs, Deck, Points, Recipe, Segment, Send, SendKind, Shape, Spec, Stem, Step,
+};
 
 /// Sample rate of songs, stems and renders.
 pub const SAMPLE_RATE: u32 = 44_100;

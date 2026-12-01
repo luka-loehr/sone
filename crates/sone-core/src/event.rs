@@ -62,15 +62,24 @@ pub enum Event {
         one_at: f64,
         ends_at: f64,
         tempo: Tempo,
-        key: Keys,
+        key: Box<Keys>,
         tts: Option<TtsSlot>,
     },
     /// A plan that was announced will not happen (its audio was not there in time, or another
     /// song was asked for). Another plan may follow.
-    PlanDropped { t: f64, reason: String },
-    TransitionStarted { t: f64 },
-    TheOne { t: f64 },
-    TransitionEnded { t: f64 },
+    PlanDropped {
+        t: f64,
+        reason: String,
+    },
+    TransitionStarted {
+        t: f64,
+    },
+    TheOne {
+        t: f64,
+    },
+    TransitionEnded {
+        t: f64,
+    },
     Stats {
         t: f64,
         #[serde(flatten)]

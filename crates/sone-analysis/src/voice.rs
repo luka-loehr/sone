@@ -40,7 +40,13 @@ pub fn sixteenths(m: &Measurements, times: &[f64], sung_db: f64) -> Vec<[f32; 4]
     let mut out = Vec::with_capacity(times.len());
     for i in 0..times.len() {
         let t0 = times[i];
-        let len = if i + 1 < times.len() { times[i + 1] - t0 } else if i > 0 { t0 - times[i - 1] } else { 0.5 };
+        let len = if i + 1 < times.len() {
+            times[i + 1] - t0
+        } else if i > 0 {
+            t0 - times[i - 1]
+        } else {
+            0.5
+        };
         let mut v = [0.0f32; 4];
         for (j, x) in v.iter_mut().enumerate() {
             let a = t0 + len * j as f64 / 4.0;
@@ -91,7 +97,11 @@ pub fn lines(v16: &[[f32; 4]]) -> (Vec<usize>, Vec<usize>) {
             _ => merged.push(s),
         }
     }
-    let ends = merged.iter().filter(|s| s.1 + GAP < n).map(|s| s.1).collect();
+    let ends = merged
+        .iter()
+        .filter(|s| s.1 + GAP < n)
+        .map(|s| s.1)
+        .collect();
     let starts = merged.iter().map(|s| s.0).collect();
     (ends, starts)
 }
@@ -105,7 +115,10 @@ mod tests {
         let d: Vec<f32> = map
             .chars()
             .filter(|c| *c != '|' && *c != ' ')
-            .map(|c| c.to_digit(10).map_or(-45.0, |d| d as f32 * 3.4 - 30.0 + 1.7))
+            .map(|c| {
+                c.to_digit(10)
+                    .map_or(-45.0, |d| d as f32 * 3.4 - 30.0 + 1.7)
+            })
             .collect();
         d.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
     }

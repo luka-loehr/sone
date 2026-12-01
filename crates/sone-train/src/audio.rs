@@ -23,10 +23,21 @@ pub fn length(path: &Path) -> Result<u64> {
         return Ok(std::fs::metadata(path)?.len() / 8);
     }
     let (format, track_id) = open(path)?;
-    let track = format.tracks().iter().find(|t| t.id == track_id).context("no track")?;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.id == track_id)
+        .context("no track")?;
     let rate = track.codec_params.sample_rate.unwrap_or(0);
-    ensure!(rate == SAMPLE_RATE, "{}: sample rate {rate}, expected {SAMPLE_RATE} (convert first)", path.display());
-    track.codec_params.n_frames.with_context(|| format!("{}: unknown length", path.display()))
+    ensure!(
+        rate == SAMPLE_RATE,
+        "{}: sample rate {rate}, expected {SAMPLE_RATE} (convert first)",
+        path.display()
+    );
+    track
+        .codec_params
+        .n_frames
+        .with_context(|| format!("{}: unknown length", path.display()))
 }
 
 fn is_raw(path: &Path) -> bool {
@@ -41,7 +52,12 @@ fn open(path: &Path) -> Result<(Box<dyn symphonia::core::formats::FormatReader>,
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .with_context(|| format!("probing {}", path.display()))?;
     let format = probed.format;
     let track_id = format.default_track().context("no audio track")?.id;
@@ -69,11 +85,23 @@ pub fn read(path: &Path, start: u64, len: usize) -> Result<[Vec<f32>; 2]> {
         return Ok([l, r]);
     }
     let (mut format, track_id) = open(path)?;
-    let params = format.tracks().iter().find(|t| t.id == track_id).context("no track")?.codec_params.clone();
+    let params = format
+        .tracks()
+        .iter()
+        .find(|t| t.id == track_id)
+        .context("no track")?
+        .codec_params
+        .clone();
     let mut decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default())?;
     let mut at = 0u64;
     if start > 0 {
-        match format.seek(SeekMode::Accurate, SeekTo::TimeStamp { ts: start, track_id }) {
+        match format.seek(
+            SeekMode::Accurate,
+            SeekTo::TimeStamp {
+                ts: start,
+                track_id,
+            },
+        ) {
             Ok(s) => at = s.actual_ts,
             Err(SymError::SeekError(_)) => return Ok([l, r]),
             Err(e) => return Err(e.into()),
@@ -96,9 +124,15 @@ pub fn read(path: &Path, start: u64, len: usize) -> Result<[Vec<f32>; 2]> {
         let decoded = decoder.decode(&packet)?;
         let spec = *decoded.spec();
         let channels = spec.channels.count();
+        ensure!(
+            channels >= 1,
+            "{}: audio track has 0 channels",
+            path.display()
+        );
         let frames = decoded.frames();
+        let needed_samples = decoded.capacity() * channels;
         let b = buf.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
-        if (b.capacity() as u64) < decoded.capacity() as u64 {
+        if b.capacity() < needed_samples {
             *b = SampleBuffer::new(decoded.capacity() as u64, spec);
         }
         b.copy_interleaved_ref(decoded);
@@ -128,8 +162,14 @@ pub fn read_all(path: &Path) -> Result<[Vec<f32>; 2]> {
 
 /// 32-bit float stereo WAV.
 pub fn write_wav(path: &Path, l: &[f32], r: &[f32]) -> Result<()> {
-    let spec = hound::WavSpec { channels: 2, sample_rate: SAMPLE_RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
-    let mut w = hound::WavWriter::create(path, spec).with_context(|| format!("creating {}", path.display()))?;
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: SAMPLE_RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut w = hound::WavWriter::create(path, spec)
+        .with_context(|| format!("creating {}", path.display()))?;
     for (a, b) in l.iter().zip(r) {
         w.write_sample(*a)?;
         w.write_sample(*b)?;
@@ -152,7 +192,11 @@ mod tests {
         let wav = dir.join("a.wav");
         write_wav(&wav, &l, &r).unwrap();
         let raw = dir.join("a.f32");
-        let bytes: Vec<u8> = l.iter().zip(&r).flat_map(|(a, b)| a.to_le_bytes().into_iter().chain(b.to_le_bytes())).collect();
+        let bytes: Vec<u8> = l
+            .iter()
+            .zip(&r)
+            .flat_map(|(a, b)| a.to_le_bytes().into_iter().chain(b.to_le_bytes()))
+            .collect();
         std::fs::write(&raw, bytes).unwrap();
         for p in [&wav, &raw] {
             assert_eq!(length(p).unwrap(), n as u64);

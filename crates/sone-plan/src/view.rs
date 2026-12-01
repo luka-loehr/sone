@@ -41,34 +41,46 @@ impl<'a> Song<'a> {
     pub fn bar_beat(&self, bar: usize) -> usize {
         match self.t.bars.get(bar) {
             Some(&b) => b,
-            None => self.t.bars.last().map_or(0, |&b| b + 4 * (bar + 1 - self.t.bars.len())),
+            None => self
+                .t
+                .bars
+                .last()
+                .map_or(0, |&b| b + 4 * (bar + 1 - self.t.bars.len())),
         }
     }
 
     /// Mean of a feature over the beats of a bar, as power when it is a level in dB.
     pub fn level(&self, bar: usize, feature: usize) -> f32 {
         let from = self.bar_beat(bar);
-        let beats: Vec<f32> = (from..from + 4).filter_map(|i| self.t.features.get(i).map(|f| f[feature])).collect();
+        let beats: Vec<f32> = (from..from + 4)
+            .filter_map(|i| self.t.features.get(i).map(|f| f[feature]))
+            .collect();
         if beats.is_empty() {
             return -60.0;
         }
-        let power: f32 = beats.iter().map(|d| 10f32.powf(d / 10.0)).sum::<f32>() / beats.len() as f32;
+        let power: f32 =
+            beats.iter().map(|d| 10f32.powf(d / 10.0)).sum::<f32>() / beats.len() as f32;
         (10.0 * power.log10()).max(-60.0)
     }
 
     pub fn beat_level(&self, beat: i64, feature: usize) -> f32 {
-        usize::try_from(beat).ok().and_then(|i| self.t.features.get(i)).map_or(-60.0, |f| f[feature])
+        usize::try_from(beat)
+            .ok()
+            .and_then(|i| self.t.features.get(i))
+            .map_or(-60.0, |f| f[feature])
     }
 
     pub fn sung(&self, beat: i64) -> bool {
-        if let Ok(b) = usize::try_from(beat) {
-            if let Some(r) = self.t.v16.get(b) {
-                if r.iter().filter(|&&x| x > VOICED_DB).count() >= 2 {
-                    return true;
-                }
-            }
+        if let Ok(b) = usize::try_from(beat)
+            && let Some(r) = self.t.v16.get(b)
+            && r.iter().filter(|&&x| x > VOICED_DB).count() >= 2
+        {
+            return true;
         }
-        usize::try_from(beat).ok().and_then(|i| self.t.features.get(i)).is_some_and(|f| f[F_SUNG] > 0.5)
+        usize::try_from(beat)
+            .ok()
+            .and_then(|i| self.t.features.get(i))
+            .is_some_and(|f| f[F_SUNG] > 0.5)
     }
 
     /// Whether the voice sounds on a sixteenth note (beat * 4 + sixteenth). Without sixteenths in
@@ -103,7 +115,10 @@ impl<'a> Song<'a> {
             levels.sort_by(f32::total_cmp);
             levels.get(n * 3 / 4).copied().unwrap_or(-60.0)
         };
-        (0..n).rev().find(|&b| self.has_beat(b) && self.level(b, F_DRUMS) > typical - 4.0).map_or(n, |b| b + 1)
+        (0..n)
+            .rev()
+            .find(|&b| self.has_beat(b) && self.level(b, F_DRUMS) > typical - 4.0)
+            .map_or(n, |b| b + 1)
     }
 
     /// Bars through which the beat runs without a break: what a tempo grid can be fitted on. At most
@@ -133,34 +148,56 @@ impl<'a> Song<'a> {
         };
         let long_enough = |r: &[usize; 2]| r[1] - r[0] + 1 >= ENOUGH;
         let found = if forward {
-            (bar..n).filter(|&b| b == bar || self.has_beat(b)).map(forward_from).find(long_enough)
+            (bar..n)
+                .filter(|&b| b == bar || self.has_beat(b))
+                .map(forward_from)
+                .find(long_enough)
         } else {
-            (0..=bar).rev().filter(|&b| b == bar || self.has_beat(b)).map(backward_from).find(long_enough)
+            (0..=bar)
+                .rev()
+                .filter(|&b| b == bar || self.has_beat(b))
+                .map(backward_from)
+                .find(long_enough)
         };
         // A song without any such stretch: the bars next to `bar`, whatever plays in them.
-        found.unwrap_or(if forward { [bar, (bar + 7).min(n - 1)] } else { [bar.saturating_sub(7), bar] })
+        found.unwrap_or(if forward {
+            [bar, (bar + 7).min(n - 1)]
+        } else {
+            [bar.saturating_sub(7), bar]
+        })
     }
 
     /// The first bar from which somebody sings on at least half the beats of two bars in a row.
     pub fn first_voice_bar(&self) -> Option<usize> {
-        (0..self.bars().saturating_sub(1)).find(|&b| self.sung_share(b) >= 0.5 && self.sung_share(b + 1) >= 0.5)
+        (0..self.bars().saturating_sub(1))
+            .find(|&b| self.sung_share(b) >= 0.5 && self.sung_share(b + 1) >= 0.5)
     }
 
     /// The first bar from which the voice stays: a verse, not a shout or a whispered hook over the intro.
     pub fn first_verse_bar(&self) -> Option<usize> {
-        (0..self.bars().saturating_sub(3)).find(|&b| self.sung_share(b) >= 0.5 && (b..b + 4).map(|k| self.sung_share(k)).sum::<f32>() >= 2.8)
+        (0..self.bars().saturating_sub(3)).find(|&b| {
+            self.sung_share(b) >= 0.5 && (b..b + 4).map(|k| self.sung_share(k)).sum::<f32>() >= 2.8
+        })
     }
 
     /// The bar after the last one in which the song still plays at its level (before it fades or stops).
     pub fn content_end_bar(&self) -> usize {
         let n = self.bars();
-        (0..n).rev().find(|&b| self.level(b, F_MIX) > -8.0).map_or(n, |b| b + 1)
+        (0..n)
+            .rev()
+            .find(|&b| self.level(b, F_MIX) > -8.0)
+            .map_or(n, |b| b + 1)
     }
 
     /// Tempo of a bar (BPM, from its beats), `None` past the song's end.
     pub fn bar_bpm(&self, bar: usize) -> Option<f64> {
         let from = *self.t.bars.get(bar)?;
-        let to = self.t.bars.get(bar + 1).copied().unwrap_or(self.t.times.len().saturating_sub(1));
+        let to = self
+            .t
+            .bars
+            .get(bar + 1)
+            .copied()
+            .unwrap_or(self.t.times.len().saturating_sub(1));
         if to <= from || to >= self.t.times.len() {
             return None;
         }
@@ -185,7 +222,12 @@ impl<'a> Song<'a> {
         if n == 0 {
             return [0, 0];
         }
-        let fits = |k: usize| self.has_beat(k) && self.bar_bpm(k).is_some_and(|b| (b / bpm - 1.0).abs() < 0.015);
+        let fits = |k: usize| {
+            self.has_beat(k)
+                && self
+                    .bar_bpm(k)
+                    .is_some_and(|b| (b / bpm - 1.0).abs() < 0.015)
+        };
         let bar = bar.min(n - 1);
         let run_from = |start: usize| -> [usize; 2] {
             if forward {
@@ -202,8 +244,17 @@ impl<'a> Song<'a> {
                 [first, start]
             }
         };
-        let starts: Vec<usize> = if forward { (bar..n).collect() } else { (0..=bar).rev().collect() };
-        starts.into_iter().filter(|&k| fits(k)).map(run_from).find(|r| r[1] - r[0] + 1 >= 4).unwrap_or_else(|| self.steady_run(bar, max, forward))
+        let starts: Vec<usize> = if forward {
+            (bar..n).collect()
+        } else {
+            (0..=bar).rev().collect()
+        };
+        starts
+            .into_iter()
+            .filter(|&k| fits(k))
+            .map(run_from)
+            .find(|r| r[1] - r[0] + 1 >= 4)
+            .unwrap_or_else(|| self.steady_run(bar, max, forward))
     }
 
     /// The level a feature has in the loud part of the song: its 75th percentile over the bars.
@@ -267,14 +318,21 @@ impl<'a> Song<'a> {
 
     /// The first phrase start (eight bars) at or after `bar`.
     pub fn phrase_start_from(&self, bar: usize) -> usize {
-        (bar..bar + 8).find(|&k| self.is_phrase_start(k, 8)).unwrap_or(bar)
+        (bar..bar + 8)
+            .find(|&k| self.is_phrase_start(k, 8))
+            .unwrap_or(bar)
     }
 
     /// Breaths: sixteenth notes from which the voice stays at least 9 dB under its sung level for three
     /// sixteenths, right after it sang. The line detector does not count them as line ends, but a voice
     /// can leave there.
     pub fn breaths_from(&self, beat: usize) -> Vec<usize> {
-        let v: Vec<f32> = self.t.v16.iter().flat_map(|row| row.iter().copied()).collect();
+        let v: Vec<f32> = self
+            .t
+            .v16
+            .iter()
+            .flat_map(|row| row.iter().copied())
+            .collect();
         let quiet = |i: usize| v.get(i).is_some_and(|&x| x <= BREATH_DB);
         let mut out = Vec::new();
         let mut i = (beat * 4).max(1);
@@ -296,11 +354,15 @@ impl<'a> Song<'a> {
 
     /// The last line end before a beat (exclusive), not earlier than `not_before`.
     pub fn line_end_before(&self, beat: usize, not_before: usize) -> Option<usize> {
-        self.t.line_ends.iter().copied().filter(|&s| s < beat * 4 && s >= not_before * 4).next_back()
+        self.t
+            .line_ends
+            .iter()
+            .copied()
+            .rfind(|&s| s < beat * 4 && s >= not_before * 4)
     }
 
     pub fn is_phrase_start(&self, bar: usize, every: usize) -> bool {
-        (bar + every - usize::from(self.t.phrase8) % every) % every == 0
+        (bar + every - usize::from(self.t.phrase8) % every).is_multiple_of(every)
     }
 }
 
@@ -326,16 +388,35 @@ pub fn opening(b: &Song<'_>) -> Opening {
     };
     // A voice before the beat counts from its first sound, a voice over the beat only when it stays.
     let early = b.first_voice_bar().filter(|&v| v + 2 <= beat_bar);
-    let voice_bar = early.or_else(|| b.first_verse_bar().filter(|&v| v >= beat_bar).or_else(|| b.first_verse_bar()));
+    let voice_bar = early.or_else(|| {
+        b.first_verse_bar()
+            .filter(|&v| v >= beat_bar)
+            .or_else(|| b.first_verse_bar())
+    });
     match voice_bar {
         Some(v) if v + 2 <= beat_bar => Opening::VoiceFirst { beat_bar },
         _ if beat_bar >= 2 && (0..beat_bar).all(|k| b.sung_share(k) < 0.5) => {
             // Is there anything to hear before the beat?
-            let melody = (0..beat_bar).map(|k| b.level(k, F_OTHER)).fold(-60.0f32, f32::max);
-            if melody > -30.0 { Opening::MelodyFirst { beat_bar } } else { Opening::BeatFirst { beat_bar, voice_bar: voice_bar.unwrap_or(beat_bar + 8) } }
+            let melody = (0..beat_bar)
+                .map(|k| b.level(k, F_OTHER))
+                .fold(-60.0f32, f32::max);
+            if melody > -30.0 {
+                Opening::MelodyFirst { beat_bar }
+            } else {
+                Opening::BeatFirst {
+                    beat_bar,
+                    voice_bar: voice_bar.unwrap_or(beat_bar + 8),
+                }
+            }
         }
-        Some(v) if v >= beat_bar + 1 => Opening::BeatFirst { beat_bar, voice_bar: v },
+        Some(v) if v > beat_bar => Opening::BeatFirst {
+            beat_bar,
+            voice_bar: v,
+        },
         Some(_) => Opening::Together { bar: beat_bar },
-        None => Opening::BeatFirst { beat_bar, voice_bar: beat_bar + 8 },
+        None => Opening::BeatFirst {
+            beat_bar,
+            voice_bar: beat_bar + 8,
+        },
     }
 }

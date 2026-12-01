@@ -32,7 +32,13 @@ impl Placed {
     /// Frame of song B (its own time) that plays at ruler position `u`.
     pub fn b_frame(&self, u: f64) -> f64 {
         let bar_b = self.rendered.bar_s / self.rendered.ratio;
-        let seg = self.spec.b.segments.iter().rev().find(|s| s.u0 <= u && s.u1.is_none_or(|u1| u < u1));
+        let seg = self
+            .spec
+            .b
+            .segments
+            .iter()
+            .rev()
+            .find(|s| s.u0 <= u && s.u1.is_none_or(|u1| u < u1));
         let bars = seg.map_or(u, |s| s.src + (u - s.u0));
         (self.b_zero + bars * bar_b) * SR
     }
@@ -46,7 +52,13 @@ pub fn render_placed(spec: &Spec, a: &Loaded, b: &Loaded) -> Result<Placed> {
     spec.a.trim_db += a.gain_db - (pair - a.stems.lufs());
     spec.b.trim_db += b.gain_db - (pair - b.stems.lufs());
     let started = Instant::now();
-    let rendered = sone_render::render_with(&spec, &a.stems, &b.stems, &sone_render::RenderOptions::default()).with_context(|| format!("rendering {}", spec.id))?;
+    let rendered = sone_render::render_with(
+        &spec,
+        &a.stems,
+        &b.stems,
+        &sone_render::RenderOptions::default(),
+    )
+    .with_context(|| format!("rendering {}", spec.id))?;
     let render_seconds = started.elapsed().as_secs_f64();
     // Rule 19 is about B's drums against A's in the blend; without them there, only the hard cut on the one counts.
     let drift = rendered.report.drift_ms();
@@ -57,9 +69,17 @@ pub fn render_placed(spec: &Spec, a: &Loaded, b: &Loaded) -> Result<Placed> {
     if !spec.no_sync && lag.abs() > sone_render::MAX_LAG_MS {
         bail!("the drums lie {lag:+.1} ms apart");
     }
-    let a_from = ((rendered.a_zero_s + spec.clip[0] * rendered.bar_s) * SR).round().max(0.0) as usize;
+    let a_from = ((rendered.a_zero_s + spec.clip[0] * rendered.bar_s) * SR)
+        .round()
+        .max(0.0) as usize;
     let b_zero = rendered.b_zero_s;
-    Ok(Placed { rendered, spec, a_from, b_zero, render_seconds })
+    Ok(Placed {
+        rendered,
+        spec,
+        a_from,
+        b_zero,
+        render_seconds,
+    })
 }
 
 pub fn beat_offset_ms(report: &Report) -> f32 {
@@ -86,8 +106,14 @@ impl StemRenderer {
 
 impl Renderer for StemRenderer {
     fn render(&mut self, plan: &Plan) -> Result<Clip> {
-        let a = self.songs.get(&plan.spec.a.id).with_context(|| format!("no stems of {}", plan.spec.a.id))?;
-        let b = self.songs.get(&plan.spec.b.id).with_context(|| format!("no stems of {}", plan.spec.b.id))?;
+        let a = self
+            .songs
+            .get(&plan.spec.a.id)
+            .with_context(|| format!("no stems of {}", plan.spec.a.id))?;
+        let b = self
+            .songs
+            .get(&plan.spec.b.id)
+            .with_context(|| format!("no stems of {}", plan.spec.b.id))?;
         let placed = render_placed(&plan.spec, a, b)?;
         let seam = SEAM.min(placed.rendered.audio.len());
         let u_seam = placed.spec.clip[1] - seam as f64 / SR / placed.rendered.bar_s;
@@ -100,7 +126,12 @@ impl Renderer for StemRenderer {
             seam,
             audio: placed.rendered.audio,
         };
-        self.done.push((placed.spec, placed.rendered.report, placed.render_seconds, clip.audio.len() as f64 / SR));
+        self.done.push((
+            placed.spec,
+            placed.rendered.report,
+            placed.render_seconds,
+            clip.audio.len() as f64 / SR,
+        ));
         Ok(clip)
     }
 }
@@ -137,10 +168,16 @@ mod tests {
             .map(|i| {
                 let t = i as f64 / SR;
                 let beat = (t * 2.0).fract();
-                let click = if beat < 0.01 { (1.0 - beat / 0.01) * (t * 2.0 * std::f64::consts::PI * 1800.0).sin() } else { 0.0 };
+                let click = if beat < 0.01 {
+                    (1.0 - beat / 0.01) * (t * 2.0 * std::f64::consts::PI * 1800.0).sin()
+                } else {
+                    0.0
+                };
                 // Two tones and one that rises slowly, so that no two moments sound alike.
                 let rising = 0.2 * (2.0 * std::f64::consts::PI * (500.0 * t + 4.0 * t * t)).sin();
-                let tone = 0.3 * (t * 2.0 * std::f64::consts::PI * 220.0).sin() + 0.2 * (t * 2.0 * std::f64::consts::PI * 331.0).sin() + rising;
+                let tone = 0.3 * (t * 2.0 * std::f64::consts::PI * 220.0).sin()
+                    + 0.2 * (t * 2.0 * std::f64::consts::PI * 331.0).sin()
+                    + rising;
                 let v = (tone + 0.5 * click) as f32;
                 [v, v * 0.8]
             })
@@ -196,7 +233,9 @@ mod tests {
             seed ^= seed << 17;
             (seed >> 40) as f32 / (1u64 << 23) as f32 - 1.0
         };
-        let mut song: Vec<[f32; 2]> = (0..frames).map(|_| [0.01 * noise(), 0.01 * noise()]).collect();
+        let mut song: Vec<[f32; 2]> = (0..frames)
+            .map(|_| [0.01 * noise(), 0.01 * noise()])
+            .collect();
         let mut at = Vec::new();
         let mut t = 9000usize;
         let mut k = 0usize;
@@ -240,20 +279,30 @@ mod tests {
             let (mut worst, mut checked) = (0i64, 0);
             for &c in &click_at {
                 // The output frame the click belongs on.
-                let Some(&(first, song_at, ratio)) = calls.iter().rev().find(|call| call.1 <= c as f64) else { continue };
+                let Some(&(first, song_at, ratio)) =
+                    calls.iter().rev().find(|call| call.1 <= c as f64)
+                else {
+                    continue;
+                };
                 let ideal = first as i64 + ((c as f64 - song_at) * ratio).round() as i64;
                 // Not in the run-in (the engine does not play it), not past what was made.
                 if ideal < 16384 || ideal as usize + 3000 > made.len() {
                     continue;
                 }
                 let from_frame = (ideal - 2000) as usize;
-                let found = made[from_frame..from_frame + 4000].iter().position(|f| f[0].abs() > 0.3).map(|i| (from_frame + i) as i64);
+                let found = made[from_frame..from_frame + 4000]
+                    .iter()
+                    .position(|f| f[0].abs() > 0.3)
+                    .map(|i| (from_frame + i) as i64);
                 let found = found.unwrap_or_else(|| panic!("from {from}: the click of frame {c} is not within 45 ms of output frame {ideal}"));
                 worst = worst.max((found - ideal).abs());
                 checked += 1;
             }
             assert!(checked > 20, "{checked} clicks checked");
-            assert!(worst <= 64, "from {from}: a click is {worst} frames from where the ratios put it");
+            assert!(
+                worst <= 64,
+                "from {from}: a click is {worst} frames from where the ratios put it"
+            );
         }
     }
 }

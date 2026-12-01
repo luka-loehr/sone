@@ -25,7 +25,15 @@ pub fn onset_env(x: &[f32], hop: usize) -> Vec<f64> {
         .collect();
     let e = uniform_filter1d(&e, 6, Edge::Reflect);
     let l: Vec<f64> = e.iter().map(|v| (v + 1e-6).log10()).collect();
-    (0..n).map(|i| if i == 0 { 0.0 } else { (l[i] - l[i - 1]).max(0.0) }).collect()
+    (0..n)
+        .map(|i| {
+            if i == 0 {
+                0.0
+            } else {
+                (l[i] - l[i - 1]).max(0.0)
+            }
+        })
+        .collect()
 }
 
 /// Lag between two drum signals from their onset envelopes, searched over ±`max_ms`.
@@ -65,7 +73,8 @@ pub fn xcorr_lag(a: &[f32], b: &[f32], max_ms: f64, hop: usize) -> (f64, f64) {
             bl = l;
         }
     }
-    let absmean = pairwise_sum_f64(&vals.iter().map(|v| v.abs()).collect::<Vec<_>>()) / vals.len() as f64;
+    let absmean =
+        pairwise_sum_f64(&vals.iter().map(|v| v.abs()).collect::<Vec<_>>()) / vals.len() as f64;
     let sharp = best / (absmean + 1e-9);
     (bl as f64 * hop as f64 / SR * 1000.0, sharp)
 }

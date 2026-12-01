@@ -52,7 +52,9 @@ impl Sos {
 
     pub fn filter_f32(&self, x: &[f32]) -> Vec<f64> {
         let mut st = SosState::new(self.sections());
-        x.iter().map(|&v| self.tick(&mut st, f64::from(v))).collect()
+        x.iter()
+            .map(|&v| self.tick(&mut st, f64::from(v)))
+            .collect()
     }
 
     /// Filters in place, section by section like scipy (same numbers as `tick`).
@@ -64,7 +66,10 @@ impl Sos {
 
     /// As a flat scipy `sos` row list `[b0 b1 b2 1 a1 a2]`.
     pub fn to_rows(&self) -> Vec<[f64; 6]> {
-        self.0.iter().map(|s| [s.b[0], s.b[1], s.b[2], 1.0, s.a[0], s.a[1]]).collect()
+        self.0
+            .iter()
+            .map(|s| [s.b[0], s.b[1], s.b[2], 1.0, s.a[0], s.a[1]])
+            .collect()
     }
 }
 
@@ -98,7 +103,10 @@ impl C {
         C::new(self.re - o.re, self.im - o.im)
     }
     fn mul(self, o: C) -> C {
-        C::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
+        C::new(
+            self.re * o.re - self.im * o.im,
+            self.re * o.im + self.im * o.re,
+        )
     }
     fn scale(self, k: f64) -> C {
         C::new(self.re * k, self.im * k)
@@ -111,11 +119,17 @@ impl C {
             }
             let rat = o.im / o.re;
             let scl = 1.0 / (o.re + o.im * rat);
-            C::new((self.re + self.im * rat) * scl, (self.im - self.re * rat) * scl)
+            C::new(
+                (self.re + self.im * rat) * scl,
+                (self.im - self.re * rat) * scl,
+            )
         } else {
             let rat = o.re / o.im;
             let scl = 1.0 / (o.im + o.re * rat);
-            C::new((self.re * rat + self.im) * scl, (self.im * rat - self.re) * scl)
+            C::new(
+                (self.re * rat + self.im) * scl,
+                (self.im * rat - self.re) * scl,
+            )
         }
     }
     fn abs(self) -> f64 {
@@ -205,9 +219,15 @@ pub fn butter(n: usize, band: Band, fs: f64) -> Sos {
             let zl: Vec<C> = z.iter().map(|v| v.scale(bw / 2.0)).collect();
             let pl: Vec<C> = p.iter().map(|v| v.scale(bw / 2.0)).collect();
             let wo2 = C::real(wo * wo);
-            let mut zb: Vec<C> = zl.iter().map(|v| v.add(v.mul(*v).sub(wo2).sqrt())).collect();
+            let mut zb: Vec<C> = zl
+                .iter()
+                .map(|v| v.add(v.mul(*v).sub(wo2).sqrt()))
+                .collect();
             zb.extend(zl.iter().map(|v| v.sub(v.mul(*v).sub(wo2).sqrt())));
-            let mut pb: Vec<C> = pl.iter().map(|v| v.add(v.mul(*v).sub(wo2).sqrt())).collect();
+            let mut pb: Vec<C> = pl
+                .iter()
+                .map(|v| v.add(v.mul(*v).sub(wo2).sqrt()))
+                .collect();
             pb.extend(pl.iter().map(|v| v.sub(v.mul(*v).sub(wo2).sqrt())));
             zb.extend(std::iter::repeat_n(C::real(0.0), degree));
             (zb, pb, k * bw.powi(degree as i32))
@@ -232,14 +252,21 @@ fn cplxreal(z: &[C]) -> Vec<C> {
     }
     let tol = 100.0 * f64::EPSILON;
     let mut v = z.to_vec();
-    v.sort_by(|a, b| a.re.total_cmp(&b.re).then(a.im.abs().total_cmp(&b.im.abs())));
+    v.sort_by(|a, b| {
+        a.re.total_cmp(&b.re)
+            .then(a.im.abs().total_cmp(&b.im.abs()))
+    });
     let (reals, cplx): (Vec<C>, Vec<C>) = v.iter().partition(|c| c.im.abs() <= tol * c.abs());
     let zr: Vec<C> = reals.iter().map(|c| C::real(c.re)).collect();
     let zp: Vec<C> = cplx.iter().filter(|c| c.im > 0.0).copied().collect();
     let zn: Vec<C> = cplx.iter().filter(|c| c.im < 0.0).copied().collect();
     assert_eq!(zp.len(), zn.len(), "complex value without its conjugate");
     // Butterworth pairs never share a real part, so scipy's run re-sorting does not apply.
-    let mut out: Vec<C> = zp.iter().zip(&zn).map(|(a, b)| a.add(b.conj()).scale(0.5)).collect();
+    let mut out: Vec<C> = zp
+        .iter()
+        .zip(&zn)
+        .map(|(a, b)| a.add(b.conj()).scale(0.5))
+        .collect();
     out.extend(zr);
     out
 }
@@ -269,8 +296,14 @@ fn nearest_idx(from: &[C], to: C, which: Which) -> usize {
     order.sort_by(|&a, &b| from[a].sub(to).abs().total_cmp(&from[b].sub(to).abs()));
     match which {
         Which::Any => order[0],
-        Which::Real => *order.iter().find(|&&i| from[i].is_real()).expect("no real zero left"),
-        Which::Complex => *order.iter().find(|&&i| !from[i].is_real()).expect("no complex zero left"),
+        Which::Real => *order
+            .iter()
+            .find(|&&i| from[i].is_real())
+            .expect("no real zero left"),
+        Which::Complex => *order
+            .iter()
+            .find(|&&i| !from[i].is_real())
+            .expect("no complex zero left"),
     }
 }
 
@@ -347,7 +380,13 @@ fn zpk2sos(z: Vec<C>, p: Vec<C>, k: f64) -> Sos {
     for v in rows[0][..3].iter_mut() {
         *v *= k;
     }
-    Sos(rows.iter().map(|r| Biquad { b: [r[0], r[1], r[2]], a: [r[4] / r[3], r[5] / r[3]] }).collect())
+    Sos(rows
+        .iter()
+        .map(|r| Biquad {
+            b: [r[0], r[1], r[2]],
+            a: [r[4] / r[3], r[5] / r[3]],
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -382,7 +421,10 @@ mod tests {
 
     #[test]
     fn bandpass_350_4500_matches_scipy() {
-        close(&butter(2, Band::Bandpass(350.0, 4500.0), 44100.0), &SCIPY_BP350_4500);
+        close(
+            &butter(2, Band::Bandpass(350.0, 4500.0), 44100.0),
+            &SCIPY_BP350_4500,
+        );
     }
 
     #[test]
@@ -397,7 +439,10 @@ mod tests {
 
     #[test]
     fn bandpass_300_6500_matches_scipy() {
-        close(&butter(2, Band::Bandpass(300.0, 6500.0), 44100.0), &SCIPY_BP300_6500);
+        close(
+            &butter(2, Band::Bandpass(300.0, 6500.0), 44100.0),
+            &SCIPY_BP300_6500,
+        );
     }
 
     include!("filter_ref.rs");

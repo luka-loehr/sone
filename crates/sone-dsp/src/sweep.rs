@@ -24,7 +24,15 @@ pub fn sweep(x: &[[f32; 2]], points: &[[f64; 2]], u: &[f64], kind: SweepKind) ->
     while i < x.len() {
         let at = (i + B / 2).min(u.len() - 1);
         let f = interp(u[at], &pu, &pf).exp().clamp(15.0, 20000.0);
-        let sos = butter(4, if kind == SweepKind::Highpass { Band::Highpass(f) } else { Band::Lowpass(f) }, SR);
+        let sos = butter(
+            4,
+            if kind == SweepKind::Highpass {
+                Band::Highpass(f)
+            } else {
+                Band::Lowpass(f)
+            },
+            SR,
+        );
         let end = (i + B).min(x.len());
         for j in i..end {
             for (c, s) in st.iter_mut().enumerate() {

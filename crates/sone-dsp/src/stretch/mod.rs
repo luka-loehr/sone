@@ -145,7 +145,12 @@ impl Stretcher {
         match &mut self.engine {
             Engine::Splice(e) => e.process(input),
             Engine::Pv(e) => {
-                let frames: Vec<[f32; 2]> = input.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
+                let frames: Vec<[f32; 2]> = input
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| [c[0], c[1]])
+                    .collect();
                 e.push(&frames);
                 let mut out = Vec::new();
                 e.pull(None, &mut out);

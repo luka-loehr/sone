@@ -42,8 +42,20 @@ fn index(stem: Stem) -> usize {
 impl WindowStems {
     /// `frames`: the length of the stems (0: as long as the table says the song is).
     pub fn new(table: BeatTable, lufs: f64, frames: usize) -> Self {
-        let frames = if frames > 0 { frames } else { (table.duration * sone_dsp::SR) as usize };
-        Self { grid: BeatGrid::from_table(&table), table, frames, lufs, windows: Default::default(), missed: Cell::new(0), first_miss: Cell::new(None) }
+        let frames = if frames > 0 {
+            frames
+        } else {
+            (table.duration * sone_dsp::SR) as usize
+        };
+        Self {
+            grid: BeatGrid::from_table(&table),
+            table,
+            frames,
+            lufs,
+            windows: Default::default(),
+            missed: Cell::new(0),
+            first_miss: Cell::new(None),
+        }
     }
 
     pub fn add(&mut self, stem: Stem, start: i64, pcm: Vec<i16>) {
@@ -57,7 +69,12 @@ impl WindowStems {
     /// The first read that found no audio, in words.
     pub fn first_miss(&self) -> String {
         match self.first_miss.get() {
-            Some((stem, start, frames)) => format!("{} from {:.3} s for {:.3} s", ["vocals", "drums", "bass", "other"][stem], start as f64 / sone_dsp::SR, frames as f64 / sone_dsp::SR),
+            Some((stem, start, frames)) => format!(
+                "{} from {:.3} s for {:.3} s",
+                ["vocals", "drums", "bass", "other"][stem],
+                start as f64 / sone_dsp::SR,
+                frames as f64 / sone_dsp::SR
+            ),
             None => String::new(),
         }
     }
@@ -92,13 +109,17 @@ impl StemSource for WindowStems {
             }
             covered += to - from;
             let src = &w.pcm[((from - w.start) * 2) as usize..((to - w.start) * 2) as usize];
-            for (o, s) in out[(from - start) as usize..(to - start) as usize].iter_mut().zip(src.as_chunks::<2>().0) {
+            for (o, s) in out[(from - start) as usize..(to - start) as usize]
+                .iter_mut()
+                .zip(src.as_chunks::<2>().0)
+            {
                 *o = [f32::from(s[0]) / 32768.0, f32::from(s[1]) / 32768.0];
             }
         }
         let inside = (end.min(self.frames as i64) - start.max(0)).max(0);
         if inside > covered {
-            self.missed.set(self.missed.get() + (inside - covered) as u64);
+            self.missed
+                .set(self.missed.get() + (inside - covered) as u64);
             if self.first_miss.get().is_none() {
                 self.first_miss.set(Some((index(stem), start, out.len())));
             }

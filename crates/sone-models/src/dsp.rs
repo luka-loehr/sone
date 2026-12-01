@@ -28,7 +28,11 @@ impl<B: Backend> FourStep<B> {
         let n1 = 1 << (n.trailing_zeros() / 2);
         let n2 = n / n1;
         let sign = if inverse { 1.0 } else { -1.0 };
-        let mat = |rows: usize, cols: usize, period: usize, f: &dyn Fn(usize, usize) -> usize| -> [Vec<f32>; 2] {
+        let mat = |rows: usize,
+                   cols: usize,
+                   period: usize,
+                   f: &dyn Fn(usize, usize) -> usize|
+         -> [Vec<f32>; 2] {
             let mut re = vec![0.0f32; rows * cols];
             let mut im = vec![0.0f32; rows * cols];
             for r in 0..rows {
@@ -40,7 +44,9 @@ impl<B: Backend> FourStep<B> {
             }
             [re, im]
         };
-        let t2 = |v: Vec<f32>, r: usize, c: usize| Tensor::<B, 2>::from_data(TensorData::new(v, [r, c]), device);
+        let t2 = |v: Vec<f32>, r: usize, c: usize| {
+            Tensor::<B, 2>::from_data(TensorData::new(v, [r, c]), device)
+        };
         let [ar, ai] = mat(n1, n1, n1, &|x, y| x * y);
         let [tr, ti] = mat(n2, n1, n, &|x, y| x * y);
         let [br, bi] = mat(n2, n2, n2, &|x, y| x * y);
@@ -55,7 +61,12 @@ impl<B: Backend> FourStep<B> {
 
     /// DFT of `m` rows of length N (`im` None: real input). With
     /// `real_out`, only the real part of the result is computed.
-    fn run(&self, re: Tensor<B, 2>, im: Option<Tensor<B, 2>>, real_out: bool) -> (Tensor<B, 2>, Option<Tensor<B, 2>>) {
+    fn run(
+        &self,
+        re: Tensor<B, 2>,
+        im: Option<Tensor<B, 2>>,
+        real_out: bool,
+    ) -> (Tensor<B, 2>, Option<Tensor<B, 2>>) {
         let [m, n] = re.dims();
         let (n1, n2) = (self.n1, self.n2);
         // index n = N2·n1 + n2: contract over n1 first
@@ -64,7 +75,10 @@ impl<B: Backend> FourStep<B> {
         let (xr, xi) = (cols(re), im.map(cols));
         let (yr, yi) = match xi {
             None => (xr.clone().matmul(ar), xr.matmul(ai)),
-            Some(xi) => (xr.clone().matmul(ar.clone()) - xi.clone().matmul(ai.clone()), xr.matmul(ai) + xi.matmul(ar)),
+            Some(xi) => (
+                xr.clone().matmul(ar.clone()) - xi.clone().matmul(ai.clone()),
+                xr.matmul(ai) + xi.matmul(ar),
+            ),
         };
         let (yr, yi) = (yr.reshape([m, n2, n1]), yi.reshape([m, n2, n1]));
         let [tr, ti] = self.tw.clone();
@@ -98,10 +112,15 @@ pub struct Stft<B: Backend> {
 
 impl<B: Backend> Stft<B> {
     pub fn new(n_fft: usize, hop: usize, device: &B::Device) -> Self {
-        assert!(n_fft.is_power_of_two() && n_fft % hop == 0, "n_fft must be a power of two and a multiple of the hop");
+        assert!(
+            n_fft.is_power_of_two() && n_fft.is_multiple_of(hop),
+            "n_fft must be a power of two and a multiple of the hop"
+        );
         let bins = n_fft / 2 + 1;
         let w = sone_infer::dsp::hann(n_fft);
-        let mask: Vec<f32> = (0..bins).map(|k| if k == 0 || k == n_fft / 2 { 0.0 } else { 1.0 }).collect();
+        let mask: Vec<f32> = (0..bins)
+            .map(|k| if k == 0 || k == n_fft / 2 { 0.0 } else { 1.0 })
+            .collect();
         Self {
             n_fft,
             hop,
@@ -116,7 +135,10 @@ impl<B: Backend> Stft<B> {
     fn rfft(&self, frames: Tensor<B, 2>) -> (Tensor<B, 2>, Tensor<B, 2>) {
         let bins = self.bins();
         let (re, im) = self.fwd.run(frames * self.window.clone(), None, false);
-        (re.narrow(1, 0, bins), im.expect("complex output").narrow(1, 0, bins))
+        (
+            re.narrow(1, 0, bins),
+            im.expect("complex output").narrow(1, 0, bins),
+        )
     }
 
     /// `(re, im)` `(rows, bins)` → real frames `(rows, n_fft)`, times the window.
@@ -148,7 +170,9 @@ impl<B: Backend> Stft<B> {
         let frames = Tensor::cat((0..r).map(|q| blocks.clone().narrow(2, q, t)).collect(), 3);
         let (re, im) = self.rfft(frames.reshape([b * c * t, n]));
         let spec = Tensor::cat(vec![re, im], 1);
-        spec.reshape([b, c, t, 2, bins]).permute([0, 2, 4, 1, 3]).reshape([b, t, bins, 2 * c])
+        spec.reshape([b, c, t, 2, bins])
+            .permute([0, 2, 4, 1, 3])
+            .reshape([b, t, bins, 2 * c])
     }
 
     /// Magnitude `(batch, frames, bins, channels)` with a small floor inside
@@ -157,7 +181,9 @@ impl<B: Backend> Stft<B> {
         let spec = self.forward(audio);
         let [b, t, f, c2] = spec.dims();
         let pairs = spec.reshape([b, t, f, c2 / 2, 2]);
-        (pairs.powi_scalar(2).sum_dim(4) + 1e-8).sqrt().reshape([b, t, f, c2 / 2])
+        (pairs.powi_scalar(2).sum_dim(4) + 1e-8)
+            .sqrt()
+            .reshape([b, t, f, c2 / 2])
     }
 
     /// The inverse of [`Stft::forward`] for `len` samples: `(batch, channels, len)`.
@@ -167,19 +193,34 @@ impl<B: Backend> Stft<B> {
         let (n, hop) = (self.n_fft, self.hop);
         let r = n / hop;
         assert_eq!(t, len / hop + 1);
-        let flat = spec.reshape([b, t, bins, c, 2]).permute([0, 3, 1, 4, 2]).reshape([b * c * t, 2 * bins]);
-        let frames = self.irfft(flat.clone().narrow(1, 0, bins), flat.narrow(1, bins, bins)).reshape([b, c, t, r, hop]);
+        let flat = spec
+            .reshape([b, t, bins, c, 2])
+            .permute([0, 3, 1, 4, 2])
+            .reshape([b * c * t, 2 * bins]);
+        let frames = self
+            .irfft(flat.clone().narrow(1, 0, bins), flat.narrow(1, bins, bins))
+            .reshape([b, c, t, r, hop]);
         let mut sum: Option<Tensor<B, 4>> = None;
         for q in 0..r {
             let part = frames.clone().narrow(3, q, 1).reshape([b, c, t, hop]);
-            let part = part.pad([(q, r - 1 - q), (0, 0)], burn::tensor::ops::PadMode::Constant(0.0));
+            let part = part.pad(
+                [(q, r - 1 - q), (0, 0)],
+                burn::tensor::ops::PadMode::Constant(0.0),
+            );
             sum = Some(match sum {
                 Some(s) => s + part,
                 None => part,
             });
         }
-        let wave = sum.expect("r ≥ 1").reshape([b, c, len + n]).narrow(2, n / 2, len);
-        let env: Vec<f32> = sone_infer::dsp::envelope(n, hop, len).iter().map(|e| 1.0 / e).collect();
-        wave * Tensor::<B, 1>::from_data(TensorData::new(env, [len]), &self.window.device()).reshape([1, 1, len])
+        let wave = sum
+            .expect("r ≥ 1")
+            .reshape([b, c, len + n])
+            .narrow(2, n / 2, len);
+        let env: Vec<f32> = sone_infer::dsp::envelope(n, hop, len)
+            .iter()
+            .map(|e| 1.0 / e)
+            .collect();
+        wave * Tensor::<B, 1>::from_data(TensorData::new(env, [len]), &self.window.device())
+            .reshape([1, 1, len])
     }
 }

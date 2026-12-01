@@ -19,10 +19,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use sone_infer::dsp::LogMel;
 use sone_infer::random::Rng;
 use sone_infer::{TympanumConfig, config::TYMPANUM_FRAME_HEADS};
-use serde::{Deserialize, Serialize};
 
 use crate::audio;
 
@@ -60,14 +60,17 @@ pub fn parse_key(s: &str) -> Option<usize> {
         _ => return None,
     };
     let rest: String = chars.collect();
-    let (shift, rest) = if let Some(r) = rest.strip_prefix('#').or_else(|| rest.strip_prefix('♯')) {
+    let (shift, rest) = if let Some(r) = rest.strip_prefix('#').or_else(|| rest.strip_prefix('♯'))
+    {
         (1, r)
     } else if let Some(r) = rest.strip_prefix('b').or_else(|| rest.strip_prefix('♭')) {
         (11, r)
     } else {
         (0, rest.as_str())
     };
-    let mode = rest.trim_start_matches([':', ' ', '-', '_']).to_ascii_lowercase();
+    let mode = rest
+        .trim_start_matches([':', ' ', '-', '_'])
+        .to_ascii_lowercase();
     let minor = mode.starts_with("min") || mode == "m";
     if !(minor || mode.is_empty() || mode.starts_with("maj")) {
         return None;
@@ -109,14 +112,26 @@ pub fn index(roots: &[PathBuf]) -> Result<Vec<TympanumSong>> {
             .collect();
         files.sort();
         for f in files {
-            let label: EarLabel = serde_json::from_str(&std::fs::read_to_string(&f)?).with_context(|| format!("parsing {}", f.display()))?;
-            let audio = if label.audio.is_absolute() { label.audio.clone() } else { f.parent().unwrap_or(Path::new(".")).join(&label.audio) };
+            let label: EarLabel = serde_json::from_str(&std::fs::read_to_string(&f)?)
+                .with_context(|| format!("parsing {}", f.display()))?;
+            let audio = if label.audio.is_absolute() {
+                label.audio.clone()
+            } else {
+                f.parent().unwrap_or(Path::new(".")).join(&label.audio)
+            };
             let key = match &label.key {
-                Some(k) => Some(parse_key(k).with_context(|| format!("{}: unknown key {k}", f.display()))?),
+                Some(k) => Some(
+                    parse_key(k).with_context(|| format!("{}: unknown key {k}", f.display()))?,
+                ),
                 None => None,
             };
             let len = audio::length(&audio)?;
-            out.push(TympanumSong { label, audio, len, key });
+            out.push(TympanumSong {
+                label,
+                audio,
+                len,
+                key,
+            });
         }
     }
     Ok(out)
@@ -137,7 +152,14 @@ pub struct TympanumBatch {
 }
 
 /// The chunk of `song` from `start` (samples) as one batch row.
-fn fill(song: &TympanumSong, start: u64, len: usize, c: &TympanumConfig, mel: &mut LogMel, b: &mut TympanumBatch) -> Result<()> {
+fn fill(
+    song: &TympanumSong,
+    start: u64,
+    len: usize,
+    c: &TympanumConfig,
+    mel: &mut LogMel,
+    b: &mut TympanumBatch,
+) -> Result<()> {
     let [l, r] = audio::read(&song.audio, start, len)?;
     let mono: Vec<f32> = l.iter().zip(&r).map(|(a, b)| 0.5 * (a + b)).collect();
     let mut m = Vec::new();
@@ -147,7 +169,13 @@ fn fill(song: &TympanumSong, start: u64, len: usize, c: &TympanumConfig, mel: &m
     let t0 = start as f64 / c.sample_rate as f64;
     let mut tg = vec![0.0f32; t * 5];
     let lab = &song.label;
-    let events = [&lab.beats, &lab.downbeats, &None, &lab.line_ends, &lab.phrase_starts];
+    let events = [
+        &lab.beats,
+        &lab.downbeats,
+        &None,
+        &lab.line_ends,
+        &lab.phrase_starts,
+    ];
     for (h, ev) in events.iter().enumerate() {
         if let Some(ev) = ev {
             for &e in ev.iter() {
@@ -172,15 +200,23 @@ fn fill(song: &TympanumSong, start: u64, len: usize, c: &TympanumConfig, mel: &m
         }
     }
     b.targets.extend_from_slice(&tg);
-    let known = [lab.beats.is_some(), lab.downbeats.is_some(), lab.vocals.is_some(), lab.line_ends.is_some(), lab.phrase_starts.is_some()];
-    b.head_mask.extend(known.iter().map(|&k| if k { 1.0 } else { 0.0 }));
+    let known = [
+        lab.beats.is_some(),
+        lab.downbeats.is_some(),
+        lab.vocals.is_some(),
+        lab.line_ends.is_some(),
+        lab.phrase_starts.is_some(),
+    ];
+    b.head_mask
+        .extend(known.iter().map(|&k| if k { 1.0 } else { 0.0 }));
     let mut key = [0.0f32; 24];
     if let Some(k) = song.key {
         key[k] = 1.0;
     }
     b.key.extend_from_slice(&key);
     b.tuning.push(lab.tuning_cents.unwrap_or(0.0));
-    b.tuning_mask.push(if lab.tuning_cents.is_some() { 1.0 } else { 0.0 });
+    b.tuning_mask
+        .push(if lab.tuning_cents.is_some() { 1.0 } else { 0.0 });
     b.batch += 1;
     b.frames = t;
     Ok(())
@@ -188,11 +224,26 @@ fn fill(song: &TympanumSong, start: u64, len: usize, c: &TympanumConfig, mel: &m
 
 impl TympanumBatch {
     fn new() -> Self {
-        Self { mel: vec![], targets: vec![], head_mask: vec![], key: vec![], tuning: vec![], tuning_mask: vec![], batch: 0, frames: 0 }
+        Self {
+            mel: vec![],
+            targets: vec![],
+            head_mask: vec![],
+            key: vec![],
+            tuning: vec![],
+            tuning_mask: vec![],
+            batch: 0,
+            frames: 0,
+        }
     }
 }
 
-pub fn sample(songs: &[TympanumSong], n: usize, len: usize, c: &TympanumConfig, rng: &mut Rng) -> Result<TympanumBatch> {
+pub fn sample(
+    songs: &[TympanumSong],
+    n: usize,
+    len: usize,
+    c: &TympanumConfig,
+    rng: &mut Rng,
+) -> Result<TympanumBatch> {
     if songs.is_empty() {
         bail!("no Ear training songs");
     }
@@ -200,14 +251,23 @@ pub fn sample(songs: &[TympanumSong], n: usize, len: usize, c: &TympanumConfig, 
     let mut b = TympanumBatch::new();
     for _ in 0..n {
         let s = &songs[(rng.next_u64() % songs.len() as u64) as usize];
-        let start = if s.len as usize > len { rng.next_u64() % (s.len - len as u64) } else { 0 };
+        let start = if s.len as usize > len {
+            rng.next_u64() % (s.len - len as u64)
+        } else {
+            0
+        };
         fill(s, start, len, c, &mut mel, &mut b)?;
     }
     Ok(b)
 }
 
 /// Consecutive chunks of a song from its start, up to `seconds`, one batch each.
-pub fn song_chunks(song: &TympanumSong, len: usize, seconds: f64, c: &TympanumConfig) -> Result<Vec<TympanumBatch>> {
+pub fn song_chunks(
+    song: &TympanumSong,
+    len: usize,
+    seconds: f64,
+    c: &TympanumConfig,
+) -> Result<Vec<TympanumBatch>> {
     let mut mel = LogMel::for_tympanum(c);
     let limit = ((seconds * c.sample_rate as f64) as u64).min(song.len);
     let mut out = Vec::new();

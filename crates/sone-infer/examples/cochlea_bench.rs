@@ -54,7 +54,9 @@ fn main() -> anyhow::Result<()> {
     if sizes.is_empty() {
         sizes = vec!["small".into(), "base".into(), "large".into()];
     }
-    println!("| size | params | MMAC/frame | GMAC per s audio | CPU s per s audio | heap peak for {seconds} s chunk (MB) | weights f16 (MB) |");
+    println!(
+        "| size | params | MMAC/frame | GMAC per s audio | CPU s per s audio | heap peak for {seconds} s chunk (MB) | weights f16 (MB) |"
+    );
     println!("|---|---|---|---|---|---|---|");
     for name in sizes {
         let c = CochleaConfig::size(&name).ok_or_else(|| anyhow::anyhow!("unknown size {name}"))?;

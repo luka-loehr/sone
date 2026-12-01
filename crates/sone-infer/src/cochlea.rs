@@ -71,16 +71,31 @@ impl Cochlea {
         let split = (0..k)
             .map(|b| {
                 let w4 = 4 * config.width(b);
-                Ok(BandIn { norm: t.vec(&format!("split.{b}.norm"), &[w4])?, proj: Linear::load(t, &format!("split.{b}"), d, w4)? })
+                Ok(BandIn {
+                    norm: t.vec(&format!("split.{b}.norm"), &[w4])?,
+                    proj: Linear::load(t, &format!("split.{b}"), d, w4)?,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
         let band_emb = t.vec("band_emb", &[k, d])?;
         let blocks = (0..config.blocks)
             .map(|i| {
                 Ok(Block {
-                    time: TimeBlock::load(t, &format!("block{i}.time"), d, config.ff(), config.kernel, config.dilations[i])?,
+                    time: TimeBlock::load(
+                        t,
+                        &format!("block{i}.time"),
+                        d,
+                        config.ff(),
+                        config.kernel,
+                        config.dilations[i],
+                    )?,
                     t_attn: if config.time_attn {
-                        Some(Attention::load(t, &format!("block{i}.t_attn"), d, config.heads)?)
+                        Some(Attention::load(
+                            t,
+                            &format!("block{i}.t_attn"),
+                            d,
+                            config.heads,
+                        )?)
                     } else {
                         None
                     },
@@ -97,15 +112,33 @@ impl Cochlea {
                 (0..k)
                     .map(|b| {
                         Ok(MaskHead {
-                            l1: Linear::load(t, &format!("mask.{stem}.{b}.l1"), config.mask_hidden, d)?,
-                            l2: Linear::load(t, &format!("mask.{stem}.{b}.l2"), 4 * config.width(b), config.mask_hidden)?,
+                            l1: Linear::load(
+                                t,
+                                &format!("mask.{stem}.{b}.l1"),
+                                config.mask_hidden,
+                                d,
+                            )?,
+                            l2: Linear::load(
+                                t,
+                                &format!("mask.{stem}.{b}.l2"),
+                                4 * config.width(b),
+                                config.mask_hidden,
+                            )?,
                         })
                     })
                     .collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
         file.finish()?;
-        Ok(Self { config, file, split, band_emb, blocks, norm, masks })
+        Ok(Self {
+            config,
+            file,
+            split,
+            band_emb,
+            blocks,
+            norm,
+            masks,
+        })
     }
 
     pub fn weights_bytes(&self) -> usize {
@@ -115,13 +148,26 @@ impl Cochlea {
     /// Separate one chunk. `len` (= `left.len()`) must be a multiple of the
     /// hop. `out[s]` receives stem `s` (vocals, drums, bass, other), both
     /// channels, `len` samples each.
-    pub fn separate_chunk(&self, ws: &mut CochleaWorkspace, left: &[f32], right: &[f32], out: &mut [[Vec<f32>; 2]]) {
+    pub fn separate_chunk(
+        &self,
+        ws: &mut CochleaWorkspace,
+        left: &[f32],
+        right: &[f32],
+        out: &mut [[Vec<f32>; 2]],
+    ) {
         let c = &self.config;
         let len = left.len();
-        assert!(len % c.hop == 0 && right.len() == len && out.len() >= 4);
+        assert!(len.is_multiple_of(c.hop) && right.len() == len && out.len() >= 4);
         let (d, k, bins) = (c.dim, c.bands.len(), c.bins());
         let t_n = frames(len, c.hop);
-        let CochleaWorkspace { spec, x, h, s, stft, .. } = ws;
+        let CochleaWorkspace {
+            spec,
+            x,
+            h,
+            s,
+            stft,
+            ..
+        } = ws;
         let stft = stft.get_or_insert_with(|| Stft::new(c.n_fft, c.hop));
         stft.forward_stereo(left, right, spec);
 
@@ -137,7 +183,15 @@ impl Cochlea {
             while t0 < t_n {
                 let g = frames_per.min(t_n - t0);
                 s.rows.resize(g * w4, 0.0);
-                rms_norm_copy(&spec[(t0 * bins + f0) * 4..], g, w4, bins * 4, &band.norm, BAND_EPS, &mut s.rows);
+                rms_norm_copy(
+                    &spec[(t0 * bins + f0) * 4..],
+                    g,
+                    w4,
+                    bins * 4,
+                    &band.norm,
+                    BAND_EPS,
+                    &mut s.rows,
+                );
                 let dst = &mut x[(t0 * k + b) * d..];
                 linear(&s.rows, g, w4, w4, &s.w1, d, Some(&band.proj.b), dst, k * d);
                 for i in 0..g {
@@ -179,7 +233,14 @@ impl Cochlea {
         sum_l.resize(len, 0.0);
         sum_r.clear();
         sum_r.resize(len, 0.0);
-        let CochleaWorkspace { spec, est, x, s, stft, .. } = ws;
+        let CochleaWorkspace {
+            spec,
+            est,
+            x,
+            s,
+            stft,
+            ..
+        } = ws;
         let stft = stft.as_mut().expect("created above");
         let m = c.mask_hidden;
         let spec_len = t_n * bins * 4;
@@ -199,9 +260,29 @@ impl Cochlea {
                     while t0 < t_n {
                         let g = frames_per.min(t_n - t0);
                         s.inner.resize(g * m, 0.0);
-                        linear(&x[(t0 * k + b) * d..], g, d, k * d, &s.w1, m, Some(&head.l1.b), &mut s.inner, m);
+                        linear(
+                            &x[(t0 * k + b) * d..],
+                            g,
+                            d,
+                            k * d,
+                            &s.w1,
+                            m,
+                            Some(&head.l1.b),
+                            &mut s.inner,
+                            m,
+                        );
                         gelu(&mut s.inner);
-                        linear(&s.inner, g, m, m, &s.w2, w4, Some(&head.l2.b), &mut est_s[(t0 * bins + f0) * 4..], bins * 4);
+                        linear(
+                            &s.inner,
+                            g,
+                            m,
+                            m,
+                            &s.w2,
+                            w4,
+                            Some(&head.l2.b),
+                            &mut est_s[(t0 * bins + f0) * 4..],
+                            bins * 4,
+                        );
                         t0 += g;
                     }
                 }
@@ -211,7 +292,12 @@ impl Cochlea {
                         *v = bound * (*v * inv_b).tanh();
                     }
                 }
-                for (e, x_bin) in est_s.as_chunks_mut::<2>().0.iter_mut().zip(spec.as_chunks::<2>().0) {
+                for (e, x_bin) in est_s
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(spec.as_chunks::<2>().0)
+                {
                     let (mr, mi) = (e[0], e[1]);
                     e[0] = mr * x_bin[0] - mi * x_bin[1];
                     e[1] = mr * x_bin[1] + mi * x_bin[0];
@@ -223,10 +309,10 @@ impl Cochlea {
             for idx in 0..n_tf {
                 let base = idx * 4;
                 let mut p = [0.0f32; 4];
-                for si in 0..4 {
+                for (si, ps) in p.iter_mut().enumerate() {
                     let sb = si * spec_len + base;
                     let (e0, e1, e2, e3) = (est[sb], est[sb + 1], est[sb + 2], est[sb + 3]);
-                    p[si] = e0 * e0 + e1 * e1 + e2 * e2 + e3 * e3 + 1e-8;
+                    *ps = e0 * e0 + e1 * e1 + e2 * e2 + e3 * e3 + 1e-8;
                 }
                 let inv_p = 1.0 / (p[0] + p[1] + p[2] + p[3]);
                 for ch in 0..4 {
@@ -265,10 +351,30 @@ impl Cochlea {
                         let g = frames_per.min(t_n - t0);
                         s.inner.resize(g * m, 0.0);
                         // band b's rows are strided by k·d in (frame, band, dim)
-                        linear(&x[(t0 * k + b) * d..], g, d, k * d, &s.w1, m, Some(&head.l1.b), &mut s.inner, m);
+                        linear(
+                            &x[(t0 * k + b) * d..],
+                            g,
+                            d,
+                            k * d,
+                            &s.w1,
+                            m,
+                            Some(&head.l1.b),
+                            &mut s.inner,
+                            m,
+                        );
                         gelu(&mut s.inner);
                         // the mask goes straight into the band's slots of `est`
-                        linear(&s.inner, g, m, m, &s.w2, w4, Some(&head.l2.b), &mut est[(t0 * bins + f0) * 4..], bins * 4);
+                        linear(
+                            &s.inner,
+                            g,
+                            m,
+                            m,
+                            &s.w2,
+                            w4,
+                            Some(&head.l2.b),
+                            &mut est[(t0 * bins + f0) * 4..],
+                            bins * 4,
+                        );
                         t0 += g;
                     }
                 }
@@ -279,7 +385,12 @@ impl Cochlea {
                     }
                 }
                 // estimate = mask ⊗ mixture, per bin and channel
-                for (e, x_bin) in est.as_chunks_mut::<2>().0.iter_mut().zip(spec.as_chunks::<2>().0) {
+                for (e, x_bin) in est
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(spec.as_chunks::<2>().0)
+                {
                     let (mr, mi) = (e[0], e[1]);
                     e[0] = mr * x_bin[0] - mi * x_bin[1];
                     e[1] = mr * x_bin[1] + mi * x_bin[0];
@@ -305,7 +416,15 @@ impl Cochlea {
     /// Separate a whole signal in chunks of `chunk` samples (a multiple of
     /// the hop) that overlap by `overlap` and are cross-faded linearly.
     /// "other" is again the mixture minus the three, so the sum is exact.
-    pub fn separate(&self, ws: &mut CochleaWorkspace, left: &[f32], right: &[f32], chunk: usize, overlap: usize, out: &mut [[Vec<f32>; 2]]) {
+    pub fn separate(
+        &self,
+        ws: &mut CochleaWorkspace,
+        left: &[f32],
+        right: &[f32],
+        chunk: usize,
+        overlap: usize,
+        out: &mut [[Vec<f32>; 2]],
+    ) {
         let len = left.len();
         let plan = crate::chunk::Plan::new(len, chunk, overlap);
         for o in out.iter_mut().take(4) {

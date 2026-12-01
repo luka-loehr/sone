@@ -34,8 +34,10 @@ struct Flac {
 
 impl Flac {
     fn open(path: &Path) -> Result<Self> {
-        let reader = claxon::FlacReader::new(BufReader::new(File::open(path).with_context(|| format!("opening {}", path.display()))?))
-            .with_context(|| format!("reading {}", path.display()))?;
+        let reader = claxon::FlacReader::new(BufReader::new(
+            File::open(path).with_context(|| format!("opening {}", path.display()))?,
+        ))
+        .with_context(|| format!("reading {}", path.display()))?;
         let info = reader.streaminfo();
         if info.sample_rate != 44_100 {
             bail!("{}: {} Hz, not 44.1 kHz", path.display(), info.sample_rate);
@@ -56,7 +58,10 @@ impl Flac {
         while !self.done && self.queue.len() < want {
             let buffer = std::mem::take(&mut self.buffer);
             let mut blocks = self.blocks.blocks();
-            match blocks.read_next_or_eof(buffer).with_context(|| format!("decoding {}", self.path.display()))? {
+            match blocks
+                .read_next_or_eof(buffer)
+                .with_context(|| format!("decoding {}", self.path.display()))?
+            {
                 Some(block) => {
                     let n = block.duration() as usize;
                     // soundfile's float32 of the channels' mean
@@ -66,7 +71,8 @@ impl Flac {
                         for ch in 0..c {
                             s += block.sample(ch as u32, i as u32) as f32 * self.scale;
                         }
-                        self.queue.push_back(if c == 2 { s * 0.5 } else { s / c as f32 });
+                        self.queue
+                            .push_back(if c == 2 { s * 0.5 } else { s / c as f32 });
                     }
                     self.buffer = block.into_buffer();
                 }
@@ -86,8 +92,12 @@ impl Flac {
 }
 
 fn samples(path: &Path) -> Result<u64> {
-    let reader = claxon::FlacReader::open(path).with_context(|| format!("reading {}", path.display()))?;
-    reader.streaminfo().samples.with_context(|| format!("{}: no length in its header", path.display()))
+    let reader =
+        claxon::FlacReader::open(path).with_context(|| format!("reading {}", path.display()))?;
+    reader
+        .streaminfo()
+        .samples
+        .with_context(|| format!("{}: no length in its header", path.display()))
 }
 
 const BLOCK: usize = 1 << 16;
@@ -99,13 +109,22 @@ pub fn measure_dir(dir: &Path, set: StemSet, cuts: Vec<usize>) -> Result<Measure
 
 /// [`measure_dir`], and the seconds spent in the measurement itself (without
 /// decoding the FLAC files).
-pub fn measure_dir_timed(dir: &Path, set: StemSet, cuts: Vec<usize>) -> Result<(Measurements, f64)> {
+pub fn measure_dir_timed(
+    dir: &Path,
+    set: StemSet,
+    cuts: Vec<usize>,
+) -> Result<(Measurements, f64)> {
     let mut busy = std::time::Duration::ZERO;
     let names: &[&str] = match set {
         StemSet::Original => &["vocals", "drums", "bass", "other"],
-        StemSet::Final => &["vocals", "drums", "bass", "other", "vocals_r", "drums_i", "bass_i"],
+        StemSet::Final => &[
+            "vocals", "drums", "bass", "other", "vocals_r", "drums_i", "bass_i",
+        ],
     };
-    let mut files = names.iter().map(|n| Flac::open(&dir.join(format!("{n}.flac")))).collect::<Result<Vec<_>>>()?;
+    let mut files = names
+        .iter()
+        .map(|n| Flac::open(&dir.join(format!("{n}.flac"))))
+        .collect::<Result<Vec<_>>>()?;
     // the song is as long as the original mix (handmix.py cuts the new stems to it)
     let len = samples(&dir.join("drums.flac"))? as usize;
     let mut m = Measurer::with_cuts(len as f64 / 44_100.0, cuts);
@@ -120,11 +139,26 @@ pub fn measure_dir_timed(dir: &Path, set: StemSet, cuts: Vec<usize>) -> Result<(
         }
         let started = std::time::Instant::now();
         match set {
-            StemSet::Original => m.push(Block { vocals: &bufs[0], drums: &bufs[1], bass: &bufs[2], other: &bufs[3] }),
+            StemSet::Original => m.push(Block {
+                vocals: &bufs[0],
+                drums: &bufs[1],
+                bass: &bufs[2],
+                other: &bufs[3],
+            }),
             StemSet::Final => {
                 other.clear();
-                other.extend((0..n).map(|i| bufs[0][i] + bufs[1][i] + bufs[2][i] + bufs[3][i] - bufs[4][i] - bufs[5][i] - bufs[6][i]));
-                m.push(Block { vocals: &bufs[4], drums: &bufs[5], bass: &bufs[6], other: &other });
+                other.extend((0..n).map(|i| {
+                    bufs[0][i] + bufs[1][i] + bufs[2][i] + bufs[3][i]
+                        - bufs[4][i]
+                        - bufs[5][i]
+                        - bufs[6][i]
+                }));
+                m.push(Block {
+                    vocals: &bufs[4],
+                    drums: &bufs[5],
+                    bass: &bufs[6],
+                    other: &other,
+                });
             }
         }
         busy += started.elapsed();

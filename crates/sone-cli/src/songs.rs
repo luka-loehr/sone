@@ -35,7 +35,12 @@ pub struct Library {
 
 impl Library {
     pub fn new(stems: &Path, beats: &Path, station_lufs: f64) -> Self {
-        Self { stems: stems.into(), beats: beats.into(), station_lufs, songs: HashMap::new() }
+        Self {
+            stems: stems.into(),
+            beats: beats.into(),
+            station_lufs,
+            songs: HashMap::new(),
+        }
     }
 
     pub fn table(&self, id: &str) -> Result<BeatTable> {
@@ -58,7 +63,12 @@ impl Library {
             }
         }
         let gain_db = (self.station_lufs - stems.lufs()).min(0.0);
-        let song = Rc::new(Loaded { stems, table, mix, gain_db });
+        let song = Rc::new(Loaded {
+            stems,
+            table,
+            mix,
+            gain_db,
+        });
         self.songs.insert(id.into(), song.clone());
         Ok(song)
     }
@@ -71,7 +81,9 @@ fn load_stems(stems_dir: &Path, table: &BeatTable) -> Result<MemoryStems> {
     let rd = |name: &str| files::read_flac(&dir.join(format!("{name}.flac")));
     let (v, d, b, o) = (rd("vocals")?, rd("drums")?, rd("bass")?, rd("other")?);
     let n = v.len().min(d.len()).min(b.len()).min(o.len());
-    let mix: Vec<[f32; 2]> = (0..n).map(|i| std::array::from_fn(|c| ((v[i][c] + d[i][c]) + b[i][c]) + o[i][c])).collect();
+    let mix: Vec<[f32; 2]> = (0..n)
+        .map(|i| std::array::from_fn(|c| ((v[i][c] + d[i][c]) + b[i][c]) + o[i][c]))
+        .collect();
     let cut = |mut x: Vec<[f32; 2]>| {
         x.resize(n, [0.0; 2]);
         x
@@ -86,10 +98,23 @@ fn load_stems(stems_dir: &Path, table: &BeatTable) -> Result<MemoryStems> {
             stems[1] = cut(rd("drums_i")?);
             stems[2] = cut(rd("bass_i")?);
         }
-        stems[3] = (0..n).map(|i| std::array::from_fn(|c| ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c])).collect();
+        stems[3] = (0..n)
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c]
+                })
+            })
+            .collect();
     }
     let lufs = MemoryStems::measure_lufs(&stems);
-    Ok(MemoryStems { id: table.id.clone(), stems, grid: grid_of(table), lufs, clean_vocals, leak_free })
+    Ok(MemoryStems {
+        id: table.id.clone(),
+        stems,
+        grid: grid_of(table),
+        lufs,
+        clean_vocals,
+        leak_free,
+    })
 }
 
 /// The renderer's beat grid with the table's bar lines.

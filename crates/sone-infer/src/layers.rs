@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 
-use crate::ops::{self, EPS, gemm, gelu, linear, linear_add, rms_norm_copy, softmax_unnormalised};
+use crate::ops::{self, EPS, gelu, gemm, linear, linear_add, rms_norm_copy, softmax_unnormalised};
 use crate::st::{Mat, WeightFile};
 
 /// Rows processed together by the feed-forward and attention blocks.
@@ -33,7 +33,10 @@ pub struct Linear {
 
 impl Linear {
     pub fn load(t: &mut WeightFile, p: &str, n_out: usize, n_in: usize) -> Result<Self> {
-        Ok(Self { w: t.mat(&format!("{p}.w"), n_out, n_in)?, b: t.vec(&format!("{p}.b"), &[n_out])? })
+        Ok(Self {
+            w: t.mat(&format!("{p}.w"), n_out, n_in)?,
+            b: t.vec(&format!("{p}.b"), &[n_out])?,
+        })
     }
 
     pub fn n_out(&self) -> usize {
@@ -68,9 +71,25 @@ impl FeedForward {
             let n = block.len() / self.dim;
             s.norm.resize(n * self.dim, 0.0);
             rms_norm_copy(block, n, self.dim, self.dim, &self.norm, EPS, &mut s.norm);
-            ops::linear_into(&s.norm, n, self.dim, &s.w1, self.inner, Some(&self.l1.b), &mut s.inner);
+            ops::linear_into(
+                &s.norm,
+                n,
+                self.dim,
+                &s.w1,
+                self.inner,
+                Some(&self.l1.b),
+                &mut s.inner,
+            );
             gelu(&mut s.inner);
-            linear_add(&s.inner, n, self.inner, &s.w2, self.dim, Some(&self.l2.b), block);
+            linear_add(
+                &s.inner,
+                n,
+                self.inner,
+                &s.w2,
+                self.dim,
+                Some(&self.l2.b),
+                block,
+            );
         }
     }
 }
@@ -97,7 +116,14 @@ impl Attention {
     }
 
     /// `x` is `(batch, seq, dim)`.
-    pub fn apply(&self, file: &WeightFile, x: &mut [f32], batch: usize, seq: usize, s: &mut Scratch) {
+    pub fn apply(
+        &self,
+        file: &WeightFile,
+        x: &mut [f32],
+        batch: usize,
+        seq: usize,
+        s: &mut Scratch,
+    ) {
         self.qkv.load(file, &mut s.w1);
         self.out.w.load(file, &mut s.w2);
         let group = (GROUP_ROWS / seq).max(1);
@@ -117,7 +143,17 @@ impl Attention {
         s.norm.resize(rows * dim, 0.0);
         rms_norm_copy(x, rows, dim, dim, &self.norm, EPS, &mut s.norm);
         s.qkv.resize(rows * 3 * dim, 0.0);
-        linear(&s.norm, rows, dim, dim, &s.w1, 3 * dim, None, &mut s.qkv, 3 * dim);
+        linear(
+            &s.norm,
+            rows,
+            dim,
+            dim,
+            &s.w1,
+            3 * dim,
+            None,
+            &mut s.qkv,
+            3 * dim,
+        );
         s.heads.resize(rows * dim, 0.0);
         s.scores.resize(seq * seq, 0.0);
         let scale = 1.0 / (hd as f32).sqrt();
@@ -128,18 +164,34 @@ impl Attention {
                 let q = &s.qkv[base * stride + h * hd..];
                 let k = &s.qkv[base * stride + dim + h * hd..];
                 // scores (seq, seq) = q (seq, hd) · kᵀ
-                gemm(seq, hd, seq, q, stride, 1, k, 1, stride, 0.0, &mut s.scores, seq);
+                gemm(
+                    seq,
+                    hd,
+                    seq,
+                    q,
+                    stride,
+                    1,
+                    k,
+                    1,
+                    stride,
+                    0.0,
+                    &mut s.scores,
+                    seq,
+                );
                 for v in s.scores.iter_mut() {
                     *v *= scale;
                 }
                 s.sums.clear();
-                s.sums.extend(s.scores.chunks_exact_mut(seq).map(softmax_unnormalised));
+                s.sums
+                    .extend(s.scores.chunks_exact_mut(seq).map(softmax_unnormalised));
                 let v = &s.qkv[base * stride + 2 * dim + h * hd..];
                 let out = &mut s.heads[base * dim + h * hd..];
                 gemm(seq, seq, hd, &s.scores, seq, 1, v, stride, 1, 0.0, out, dim);
                 for (i, &sum) in s.sums.iter().enumerate() {
                     let inv = 1.0 / sum;
-                    s.heads[(base + i) * dim + h * hd..][..hd].iter_mut().for_each(|v| *v *= inv);
+                    s.heads[(base + i) * dim + h * hd..][..hd]
+                        .iter_mut()
+                        .for_each(|v| *v *= inv);
                 }
             }
         }
@@ -164,7 +216,14 @@ pub struct TimeBlock {
 }
 
 impl TimeBlock {
-    pub fn load(t: &mut WeightFile, p: &str, dim: usize, inner: usize, kernel: usize, dilation: usize) -> Result<Self> {
+    pub fn load(
+        t: &mut WeightFile,
+        p: &str,
+        dim: usize,
+        inner: usize,
+        kernel: usize,
+        dilation: usize,
+    ) -> Result<Self> {
         Ok(Self {
             norm: t.vec(&format!("{p}.norm"), &[dim])?,
             conv_w: t.vec(&format!("{p}.conv.w"), &[dim, kernel])?,
@@ -179,7 +238,15 @@ impl TimeBlock {
     }
 
     /// `h` is a buffer of `x`'s size (the normalised input the convolution reads).
-    pub fn apply(&self, file: &WeightFile, x: &mut [f32], h: &mut Vec<f32>, time: usize, lanes: usize, s: &mut Scratch) {
+    pub fn apply(
+        &self,
+        file: &WeightFile,
+        x: &mut [f32],
+        h: &mut Vec<f32>,
+        time: usize,
+        lanes: usize,
+        s: &mut Scratch,
+    ) {
         let d = self.dim;
         let rows = time * lanes;
         h.resize(rows * d, 0.0);
@@ -216,9 +283,25 @@ impl TimeBlock {
                 }
             }
             let n = g * lanes;
-            ops::linear_into(&s.rows, n, d, &s.w1, self.inner, Some(&self.l1.b), &mut s.inner);
+            ops::linear_into(
+                &s.rows,
+                n,
+                d,
+                &s.w1,
+                self.inner,
+                Some(&self.l1.b),
+                &mut s.inner,
+            );
             gelu(&mut s.inner);
-            linear_add(&s.inner, n, self.inner, &s.w2, d, Some(&self.l2.b), &mut x[t0 * lanes * d..(t0 + g) * lanes * d]);
+            linear_add(
+                &s.inner,
+                n,
+                self.inner,
+                &s.w2,
+                d,
+                Some(&self.l2.b),
+                &mut x[t0 * lanes * d..(t0 + g) * lanes * d],
+            );
             t0 += g;
         }
     }

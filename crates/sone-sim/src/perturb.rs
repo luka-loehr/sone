@@ -25,8 +25,9 @@ const F_LINE_END: usize = 8;
 const ONE: usize = A_BEFORE as usize;
 
 pub type Broken = (Example, Vec<Issue>);
+pub type PerturbFn = fn(&Example, &mut Rng) -> Option<Broken>;
 
-pub const ALL: [(&str, fn(&Example, &mut Rng) -> Option<Broken>); 15] = [
+pub const ALL: [(&str, PerturbFn); 15] = [
     ("off_by_one", off_by_one),
     ("offset", offset),
     ("curve", curve),
@@ -59,7 +60,9 @@ fn a_sung(e: &Example, tick: usize) -> bool {
 /// Song B sits one of its beats late: kicks still meet, claps fight.
 fn off_by_one(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let ticks_per_beat = 1.0 / e.beat_ratio;
-    if (ticks_per_beat - ticks_per_beat.round()).abs() > 1e-3 || !(1.0..=2.0).contains(&ticks_per_beat) {
+    if (ticks_per_beat - ticks_per_beat.round()).abs() > 1e-3
+        || !(1.0..=2.0).contains(&ticks_per_beat)
+    {
         return None;
     }
     let k = ticks_per_beat.round() as usize;
@@ -69,7 +72,9 @@ fn off_by_one(e: &Example, rng: &mut Rng) -> Option<Broken> {
     x.b_beats = (0..n)
         .map(|i| {
             let from = if late { i.checked_sub(k) } else { Some(i + k) };
-            from.and_then(|j| e.b_beats.get(j)).cloned().unwrap_or_else(|| e.b_beats[i].clone())
+            from.and_then(|j| e.b_beats.get(j))
+                .cloned()
+                .unwrap_or_else(|| e.b_beats[i].clone())
         })
         .collect();
     Some((x, vec![Issue::DownbeatOffByOne]))
@@ -80,7 +85,8 @@ fn offset(e: &Example, rng: &mut Rng) -> Option<Broken> {
         return None;
     }
     let mut x = e.clone();
-    x.measures.beat_offset_ms = rng.range(12.0, 40.0) as f32 * if rng.chance(0.5) { 1.0 } else { -1.0 };
+    x.measures.beat_offset_ms =
+        rng.range(12.0, 40.0) as f32 * if rng.chance(0.5) { 1.0 } else { -1.0 };
     Some((x, vec![Issue::BeatsOffset]))
 }
 
@@ -90,7 +96,9 @@ fn curve(e: &Example, _: &mut Rng) -> Option<Broken> {
     let mut changed = false;
     for lane in [A_DRUMS, A_BASS, A_OTHER] {
         let full_until = (0..ONE).rev().find(|&i| e.lanes[i][lane] >= 0.97)?;
-        let gone_from = (full_until..e.lanes.len()).find(|&i| e.lanes[i][lane] <= 0.02).unwrap_or(ONE);
+        let gone_from = (full_until..e.lanes.len())
+            .find(|&i| e.lanes[i][lane] <= 0.02)
+            .unwrap_or(ONE);
         if gone_from < full_until + 8 {
             continue;
         }
@@ -120,7 +128,11 @@ fn short_fade(e: &Example, rng: &mut Rng) -> Option<Broken> {
             x.lanes[i][lane] = e.lanes[at][lane].max(0.8) * (1.0 - w);
         }
     }
-    let mut issues = vec![Issue::FadeTooShort, Issue::FadeAtRandomPoint, Issue::AbruptStemExit];
+    let mut issues = vec![
+        Issue::FadeTooShort,
+        Issue::FadeAtRandomPoint,
+        Issue::AbruptStemExit,
+    ];
     if (at..ONE).all(|i| x.lanes[i][B_DRUMS] < 0.3) {
         issues.extend([Issue::ABeatGoneBeforeOne, Issue::BeatHoleBeforeOne]);
     }
@@ -168,7 +180,9 @@ fn tail(e: &Example, rng: &mut Rng) -> Option<Broken> {
 
 fn two_voices(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let first = first_tick(e);
-    let both: Vec<usize> = (first..ONE + 8).filter(|&i| a_sung(e, i) && b_sung(e, i)).collect();
+    let both: Vec<usize> = (first..ONE + 8)
+        .filter(|&i| a_sung(e, i) && b_sung(e, i))
+        .collect();
     if both.len() < 6 {
         return None;
     }
@@ -185,7 +199,11 @@ fn two_voices(e: &Example, rng: &mut Rng) -> Option<Broken> {
 fn two_melodies(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let from = ONE.checked_sub(12 + rng.below(3) * 4)?;
     let heard = |beats: &[Vec<f32>], i: usize| beats.get(i).is_some_and(|f| f[F_OTHER] > -32.0);
-    if (from..ONE).filter(|&i| heard(&e.a_beats, i) && heard(&e.b_beats, i)).count() < 8 {
+    if (from..ONE)
+        .filter(|&i| heard(&e.a_beats, i) && heard(&e.b_beats, i))
+        .count()
+        < 8
+    {
         return None;
     }
     let mut x = e.clone();
@@ -215,7 +233,11 @@ fn melody_at_once(e: &Example, _: &mut Rng) -> Option<Broken> {
 fn two_basses(e: &Example, rng: &mut Rng) -> Option<Broken> {
     let from = ONE.checked_sub(8 + rng.below(3) * 4)?;
     let heard = |beats: &[Vec<f32>], i: usize| beats.get(i).is_some_and(|f| f[F_BASS] > -25.0);
-    if (from..ONE).filter(|&i| heard(&e.a_beats, i) && heard(&e.b_beats, i)).count() < 6 {
+    if (from..ONE)
+        .filter(|&i| heard(&e.a_beats, i) && heard(&e.b_beats, i))
+        .count()
+        < 6
+    {
         return None;
     }
     let mut x = e.clone();
@@ -247,8 +269,12 @@ fn separately(e: &Example, rng: &mut Rng) -> Option<Broken> {
 
 /// A's voice is cut where it is in the middle of a line.
 fn cut_in_word(e: &Example, rng: &mut Rng) -> Option<Broken> {
-    let exit = (1..e.lanes.len()).rev().find(|&i| e.lanes[i - 1][A_VOICE] >= 0.5 && e.lanes[i][A_VOICE] < 0.5)?;
-    let inside: Vec<usize> = (exit.saturating_sub(10)..exit.saturating_sub(1)).filter(|&i| a_sung(e, i) && a_sung(e, i + 1) && e.a_beats[i][F_LINE_END] < 0.5).collect();
+    let exit = (1..e.lanes.len())
+        .rev()
+        .find(|&i| e.lanes[i - 1][A_VOICE] >= 0.5 && e.lanes[i][A_VOICE] < 0.5)?;
+    let inside: Vec<usize> = (exit.saturating_sub(10)..exit.saturating_sub(1))
+        .filter(|&i| a_sung(e, i) && a_sung(e, i + 1) && e.a_beats[i][F_LINE_END] < 0.5)
+        .collect();
     if inside.is_empty() {
         return None;
     }
@@ -276,7 +302,10 @@ fn plain_cut(e: &Example, _: &mut Rng) -> Option<Broken> {
 
 fn leak(e: &Example, rng: &mut Rng) -> Option<Broken> {
     // Only heard where a voice is muted while its song plays on.
-    let muted = (first_tick(e)..ONE).any(|i| (a_sung(e, i) && e.lanes[i][A_VOICE] < 0.2 && e.lanes[i][A_DRUMS] > 0.5) || (b_sung(e, i) && e.lanes[i][B_VOICE] < 0.2 && e.lanes[i][B_DRUMS] > 0.5));
+    let muted = (first_tick(e)..ONE).any(|i| {
+        (a_sung(e, i) && e.lanes[i][A_VOICE] < 0.2 && e.lanes[i][A_DRUMS] > 0.5)
+            || (b_sung(e, i) && e.lanes[i][B_VOICE] < 0.2 && e.lanes[i][B_DRUMS] > 0.5)
+    });
     if !muted {
         return None;
     }

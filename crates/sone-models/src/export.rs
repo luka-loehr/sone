@@ -8,7 +8,10 @@ use sone_infer::st::NamedTensor;
 use crate::layers::{Attention, FeedForward, TimeBlock};
 
 pub fn values<B: Backend, const D: usize>(t: Tensor<B, D>) -> Vec<f32> {
-    t.into_data().convert::<f32>().to_vec::<f32>().expect("f32 data")
+    t.into_data()
+        .convert::<f32>()
+        .to_vec::<f32>()
+        .expect("f32 data")
 }
 
 pub fn t1<B: Backend>(t: Tensor<B, 1>) -> Vec<f32> {
@@ -65,13 +68,24 @@ pub fn time_block<B: Backend>(out: &mut Vec<NamedTensor>, p: &str, tb: &TimeBloc
 }
 
 /// A complete safetensors file.
-pub fn to_safetensors(model: &str, config: &impl serde::Serialize, tensors: &[NamedTensor], half: bool) -> anyhow::Result<Vec<u8>> {
+pub fn to_safetensors(
+    model: &str,
+    config: &impl serde::Serialize,
+    tensors: &[NamedTensor],
+    half: bool,
+) -> anyhow::Result<Vec<u8>> {
     sone_infer::st::write(tensors, half, &sone_infer::st::metadata(model, config)?)
 }
 
 /// Checks that exported names and shapes are exactly the reader's list.
-pub fn check_names(tensors: &[NamedTensor], shapes: &sone_infer::config::Shapes) -> anyhow::Result<()> {
-    let mut got: Vec<(String, Vec<usize>)> = tensors.iter().map(|(n, s, _)| (n.clone(), s.clone())).collect();
+pub fn check_names(
+    tensors: &[NamedTensor],
+    shapes: &sone_infer::config::Shapes,
+) -> anyhow::Result<()> {
+    let mut got: Vec<(String, Vec<usize>)> = tensors
+        .iter()
+        .map(|(n, s, _)| (n.clone(), s.clone()))
+        .collect();
     let mut want = shapes.clone();
     got.sort();
     want.sort();

@@ -14,9 +14,9 @@ use burn::optim::Optimizer;
 use burn::prelude::*;
 use burn::record::{BinFileRecorder, FullPrecisionSettings, Recorder};
 use burn::tensor::backend::AutodiffBackend;
+use serde::{Deserialize, Serialize};
 use sone_infer::random::Rng;
 use sone_infer::st::NamedTensor;
-use serde::{Deserialize, Serialize};
 
 type Rec = BinFileRecorder<FullPrecisionSettings>;
 
@@ -36,36 +36,67 @@ impl RunDir {
         std::fs::create_dir_all(root.join("checkpoint"))?;
         std::fs::create_dir_all(root.join("export"))?;
         std::fs::copy(config_path, root.join("config.toml")).ok();
-        Ok(Self { root: root.to_path_buf() })
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
     }
 
     /// Save model and optimizer state; files are written under temporary
     /// names and renamed, so a crash leaves the previous checkpoint intact.
-    pub fn save<B: AutodiffBackend, M: AutodiffModule<B>, O: Optimizer<M, B>>(&self, step: usize, model: &M, optim: &O) -> Result<()> {
+    pub fn save<B: AutodiffBackend, M: AutodiffModule<B>, O: Optimizer<M, B>>(
+        &self,
+        step: usize,
+        model: &M,
+        optim: &O,
+    ) -> Result<()> {
         let dir = self.root.join("checkpoint");
         let rec = Rec::new();
         // the recorder sets the extension itself ("model_new" -> "model_new.bin")
-        model.clone().save_file(dir.join("model_new"), &rec).context("saving model")?;
-        rec.record(optim.to_record(), dir.join("optim_new")).context("saving optimizer")?;
+        model
+            .clone()
+            .save_file(dir.join("model_new"), &rec)
+            .context("saving model")?;
+        rec.record(optim.to_record(), dir.join("optim_new"))
+            .context("saving optimizer")?;
         std::fs::rename(dir.join("model_new.bin"), dir.join("model.bin"))?;
         std::fs::rename(dir.join("optim_new.bin"), dir.join("optim.bin"))?;
-        std::fs::write(dir.join("state.json"), serde_json::to_string(&State { step })?)?;
+        std::fs::write(
+            dir.join("state.json"),
+            serde_json::to_string(&State { step })?,
+        )?;
         Ok(())
     }
 
     /// The step, model and optimizer of the last checkpoint, if there is one.
-    pub fn load<B: AutodiffBackend, M: AutodiffModule<B>, O: Optimizer<M, B>>(&self, model: M, optim: O, device: &B::Device) -> Result<Option<(usize, M, O)>> {
+    pub fn load<B: AutodiffBackend, M: AutodiffModule<B>, O: Optimizer<M, B>>(
+        &self,
+        model: M,
+        optim: O,
+        device: &B::Device,
+    ) -> Result<Option<(usize, M, O)>> {
         let dir = self.root.join("checkpoint");
-        let Ok(state) = std::fs::read_to_string(dir.join("state.json")) else { return Ok(None) };
+        let Ok(state) = std::fs::read_to_string(dir.join("state.json")) else {
+            return Ok(None);
+        };
         let state: State = serde_json::from_str(&state)?;
         let rec = Rec::new();
-        let model = model.load_file(dir.join("model"), &rec, device).context("loading model checkpoint")?;
-        let record = rec.load(dir.join("optim"), device).context("loading optimizer checkpoint")?;
+        let model = model
+            .load_file(dir.join("model"), &rec, device)
+            .context("loading model checkpoint")?;
+        let record = rec
+            .load(dir.join("optim"), device)
+            .context("loading optimizer checkpoint")?;
         Ok(Some((state.step, model, optim.load_record(record))))
     }
 
     /// `export/<name>-<step>-{f32,f16}.safetensors` and `<name>-latest-*`.
-    pub fn export(&self, name: &str, step: usize, config: &impl Serialize, tensors: &[NamedTensor]) -> Result<PathBuf> {
+    pub fn export(
+        &self,
+        name: &str,
+        step: usize,
+        config: &impl Serialize,
+        tensors: &[NamedTensor],
+    ) -> Result<PathBuf> {
         let dir = self.root.join("export");
         let mut latest16 = PathBuf::new();
         for (half, tag) in [(false, "f32"), (true, "f16")] {
@@ -122,7 +153,10 @@ impl Log {
         if new {
             writeln!(file, "{}", columns.join(","))?;
         }
-        Ok(Self { file, columns: columns.iter().map(|s| s.to_string()).collect() })
+        Ok(Self {
+            file,
+            columns: columns.iter().map(|s| s.to_string()).collect(),
+        })
     }
 
     pub fn row(&mut self, values: &[f64]) -> Result<()> {
@@ -155,7 +189,12 @@ pub struct Meter<B: Backend> {
 
 impl<B: Backend> Meter<B> {
     pub fn new(terms: usize, device: &B::Device) -> Self {
-        Self { sums: (0..terms).map(|_| Tensor::zeros([1], device)).collect(), steps: 0, examples: 0, since: Instant::now() }
+        Self {
+            sums: (0..terms).map(|_| Tensor::zeros([1], device)).collect(),
+            steps: 0,
+            examples: 0,
+            since: Instant::now(),
+        }
     }
 
     pub fn add(&mut self, terms: &[Tensor<B, 1>], examples: usize) {
@@ -170,7 +209,11 @@ impl<B: Backend> Meter<B> {
     pub fn take(&mut self) -> (Vec<f64>, f64) {
         let device = self.sums[0].device();
         let n = self.steps.max(1) as f64;
-        let means = self.sums.iter().map(|s| s.clone().into_scalar().elem::<f64>() / n).collect();
+        let means = self
+            .sums
+            .iter()
+            .map(|s| s.clone().into_scalar().elem::<f64>() / n)
+            .collect();
         let rate = self.examples as f64 / self.since.elapsed().as_secs_f64();
         *self = Self::new(self.sums.len(), &device);
         (means, rate)

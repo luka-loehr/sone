@@ -78,7 +78,14 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { lookahead_s: 30.0, glide_bars: 16.0, render_margin_s: 1.0, max_stretch_pct: 4.0, render_outside: false, talk_lead_s: 3.0 }
+        Self {
+            lookahead_s: 30.0,
+            glide_bars: 16.0,
+            render_margin_s: 1.0,
+            max_stretch_pct: 4.0,
+            render_outside: false,
+            talk_lead_s: 3.0,
+        }
     }
 }
 
@@ -182,8 +189,35 @@ pub struct Live<R: Renderer, G: Glide> {
 }
 
 impl<R: Renderer, G: Glide> Live<R, G> {
-    pub fn new(on_air: Box<dyn Song>, from_frame: usize, renderer: R, glide: G, cfg: Config) -> Self {
-        Self { cfg, renderer, glide, on_air, pos: from_frame, out: 0, phase: Phase::Song, next: None, planned: None, talk: None, seam: None, awaiting: None, requests: Vec::new(), dropped: None, retry_after: 0, max_lead: 8.0, awaiting_lead: 8.0, last_stats: 0, spent: Duration::ZERO, log: Vec::new() }
+    pub fn new(
+        on_air: Box<dyn Song>,
+        from_frame: usize,
+        renderer: R,
+        glide: G,
+        cfg: Config,
+    ) -> Self {
+        Self {
+            cfg,
+            renderer,
+            glide,
+            on_air,
+            pos: from_frame,
+            out: 0,
+            phase: Phase::Song,
+            next: None,
+            planned: None,
+            talk: None,
+            seam: None,
+            awaiting: None,
+            requests: Vec::new(),
+            dropped: None,
+            retry_after: 0,
+            max_lead: 8.0,
+            awaiting_lead: 8.0,
+            last_stats: 0,
+            spent: Duration::ZERO,
+            log: Vec::new(),
+        }
     }
 
     pub fn renderer(&self) -> &R {
@@ -201,7 +235,12 @@ impl<R: Renderer, G: Glide> Live<R, G> {
 
     /// The song that comes next. `talk_seconds`: the DJ wants to say a line of about that length before it.
     pub fn queue(&mut self, song: Box<dyn Song>, talk_seconds: Option<f64>, when: When) {
-        self.next = Some(Next { song, talk_seconds, voice: None, when });
+        self.next = Some(Next {
+            song,
+            talk_seconds,
+            voice: None,
+            when,
+        });
         // A transition that has not started yet is planned again for the new song.
         if matches!(self.phase, Phase::Planned) {
             self.phase = Phase::Song;
@@ -240,16 +279,30 @@ impl<R: Renderer, G: Glide> Live<R, G> {
         let started = cpu();
         let mut events = Vec::new();
         if let Some(reason) = self.dropped.take() {
-            events.push(Event::PlanDropped { t: self.now(), reason });
+            events.push(Event::PlanDropped {
+                t: self.now(),
+                reason,
+            });
         }
         // Audio that has not come by the time its first frame is due is not waited for any longer.
-        if self.awaiting.as_ref().is_some_and(|p| p.a_time(p.spec.clip[0]) * RATE < (self.pos + out.len()) as f64) {
+        if self
+            .awaiting
+            .as_ref()
+            .is_some_and(|p| p.a_time(p.spec.clip[0]) * RATE < (self.pos + out.len()) as f64)
+        {
             self.awaiting = None;
             self.requests.clear();
             self.retry_after = self.out;
-            events.push(Event::PlanDropped { t: self.now(), reason: "the audio of the transition was not there in time".into() });
+            events.push(Event::PlanDropped {
+                t: self.now(),
+                reason: "the audio of the transition was not there in time".into(),
+            });
         }
-        if matches!(self.phase, Phase::Song) && self.next.is_some() && self.awaiting.is_none() && self.out >= self.retry_after {
+        if matches!(self.phase, Phase::Song)
+            && self.next.is_some()
+            && self.awaiting.is_none()
+            && self.out >= self.retry_after
+        {
             self.try_plan(&mut events);
         }
         let mut done = 0;
@@ -272,7 +325,10 @@ impl<R: Renderer, G: Glide> Live<R, G> {
         self.spent += cpu().saturating_sub(started);
         if self.out - self.last_stats >= RATE as u64 {
             let seconds = (self.out - self.last_stats) as f64 / RATE;
-            events.push(Event::Stats { t: self.now(), stats: self.stats(self.spent.as_secs_f64() / seconds) });
+            events.push(Event::Stats {
+                t: self.now(),
+                stats: self.stats(self.spent.as_secs_f64() / seconds),
+            });
             self.last_stats = self.out;
             self.spent = Duration::ZERO;
         }
@@ -286,18 +342,37 @@ impl<R: Renderer, G: Glide> Live<R, G> {
         let b = next.song.table();
         let end_s = self.on_air.frames() as f64 / RATE;
         // Only what lies inside the look-ahead may be planned on, and the rendering needs its time.
-        let lead_s = if next.talk_seconds.is_some() { self.cfg.render_margin_s.max(self.cfg.talk_lead_s) } else { self.cfg.render_margin_s };
-        let window = (now_s + lead_s, (now_s + self.cfg.lookahead_s).min(end_s + 8.0 * a.beat_s * 4.0));
+        let lead_s = if next.talk_seconds.is_some() {
+            self.cfg.render_margin_s.max(self.cfg.talk_lead_s)
+        } else {
+            self.cfg.render_margin_s
+        };
+        let window = (
+            now_s + lead_s,
+            (now_s + self.cfg.lookahead_s).min(end_s + 8.0 * a.beat_s * 4.0),
+        );
         let fit = sone_plan::tempo::fit(a.bpm, b.bpm, self.cfg.max_stretch_pct);
         let bar_s = a.beat_s * f64::from(fit.bpb_a);
-        let options = |lead: f64, window: Option<(f64, f64)>, out: u64| PlanOptions { id: format!("live-{out}"), window, lead_bars: lead, tts_seconds: next.talk_seconds, max_stretch_pct: self.cfg.max_stretch_pct, clip_before: 0.0, clip_after: 4.0, ..PlanOptions::default() };
+        let options = |lead: f64, window: Option<(f64, f64)>, out: u64| PlanOptions {
+            id: format!("live-{out}"),
+            window,
+            lead_bars: lead,
+            tts_seconds: next.talk_seconds,
+            max_stretch_pct: self.cfg.max_stretch_pct,
+            clip_before: 0.0,
+            clip_after: 4.0,
+            ..PlanOptions::default()
+        };
         let mut result = None;
         let mut used_lead = self.max_lead;
         if next.when == When::AtEnd && self.max_lead >= 2.0 {
             // The transition the song's end asks for, once all of it lies inside the look-ahead.
             match plan(a, b, &options(self.max_lead, None, self.out)) {
                 Ok(p) => {
-                    let (first, last) = (p.a_time(p.spec.clip[0]), p.a_time(p.spec.a.until.unwrap_or(0.0).max(0.0)));
+                    let (first, last) = (
+                        p.a_time(p.spec.clip[0]),
+                        p.a_time(p.spec.a.until.unwrap_or(0.0).max(0.0)),
+                    );
                     if last > now_s + self.cfg.lookahead_s {
                         self.retry_after = self.out + RATE as u64;
                         return;
@@ -307,7 +382,10 @@ impl<R: Renderer, G: Glide> Live<R, G> {
                     }
                     // Otherwise the song's end is too close for it: whatever still fits is planned below.
                 }
-                Err(e) => self.log.push(format!("{:.2} s: no plan for the song's end: {e}", self.now())),
+                Err(e) => self.log.push(format!(
+                    "{:.2} s: no plan for the song's end: {e}",
+                    self.now()
+                )),
             }
         }
         for lead in [8.0, 4.0, 2.0] {
@@ -319,12 +397,21 @@ impl<R: Renderer, G: Glide> Live<R, G> {
             }
             used_lead = lead;
             // The whole blend and the bars shown before it have to fit into the window.
-            if (lead + next.talk_seconds.map_or(0.0, |s| sone_plan::tts::bars_for(s, bar_s))) * bar_s > window.1 - window.0 {
+            if (lead
+                + next
+                    .talk_seconds
+                    .map_or(0.0, |s| sone_plan::tts::bars_for(s, bar_s)))
+                * bar_s
+                > window.1 - window.0
+            {
                 continue;
             }
             match plan(a, b, &options(lead, Some(window), self.out)) {
                 Ok(p) => result = Some(p),
-                Err(e) => self.log.push(format!("{:.2} s: no plan with {lead} bars: {e}", self.now())),
+                Err(e) => self.log.push(format!(
+                    "{:.2} s: no plan with {lead} bars: {e}",
+                    self.now()
+                )),
             }
         }
         let Some(plan) = result else {
@@ -343,7 +430,10 @@ impl<R: Renderer, G: Glide> Live<R, G> {
         let clip = match self.renderer.render(&plan) {
             Ok(c) => c,
             Err(e) => {
-                self.log.push(format!("{:.2} s: the transition of {used_lead} bars failed: {e}", self.now()));
+                self.log.push(format!(
+                    "{:.2} s: the transition of {used_lead} bars failed: {e}",
+                    self.now()
+                ));
                 self.max_lead = used_lead / 2.0;
                 self.retry_after = self.out;
                 return;
@@ -353,7 +443,8 @@ impl<R: Renderer, G: Glide> Live<R, G> {
         match self.accept(plan, clip) {
             Ok(()) => events.push(event),
             Err(reason) => {
-                self.log.push(format!("{:.2} s: {reason}, planning again", self.now()));
+                self.log
+                    .push(format!("{:.2} s: {reason}, planning again", self.now()));
                 self.retry_after = self.out + RATE as u64 / 2;
             }
         }
@@ -366,13 +457,22 @@ impl<R: Renderer, G: Glide> Live<R, G> {
 
     /// Start, the one and end of a plan in output frames.
     fn frames_of(&self, plan: &Plan) -> (u64, u64, u64) {
-        (self.to_out(plan.a_time(plan.spec.first_event)), self.to_out(plan.one_s), self.to_out(plan.a_time(plan.spec.last_event.max(0.0))))
+        (
+            self.to_out(plan.a_time(plan.spec.first_event)),
+            self.to_out(plan.one_s),
+            self.to_out(plan.a_time(plan.spec.last_event.max(0.0))),
+        )
     }
 
     /// The plan as the event that announces it.
     fn announce(&self, plan: &Plan) -> Event {
         let a = self.on_air.table();
-        let b = self.next.as_ref().expect("a plan needs the next song").song.table();
+        let b = self
+            .next
+            .as_ref()
+            .expect("a plan needs the next song")
+            .song
+            .table();
         let (starts, one, ends) = self.frames_of(plan);
         let tts = plan.tts.as_ref().map(|slot| TtsSlot {
             slot_from: self.to_out(plan.a_time(slot.from_u)) as f64 / RATE,
@@ -390,8 +490,17 @@ impl<R: Renderer, G: Glide> Live<R, G> {
             starts_at: starts as f64 / RATE,
             one_at: one as f64 / RATE,
             ends_at: ends as f64 / RATE,
-            tempo: Tempo { a: a.bpm, b: b.bpm, ratio: plan.fit.ratio_name().into(), stretch_pct: plan.fit.stretch_pct },
-            key: Keys { a: a.camelot.clone(), b: b.camelot.clone(), fit: keys::fit_name(plan.key_distance, a.camelot == b.camelot).into() },
+            tempo: Tempo {
+                a: a.bpm,
+                b: b.bpm,
+                ratio: plan.fit.ratio_name().into(),
+                stretch_pct: plan.fit.stretch_pct,
+            },
+            key: Box::new(Keys {
+                a: a.camelot.clone(),
+                b: b.camelot.clone(),
+                fit: keys::fit_name(plan.key_distance, a.camelot == b.camelot).into(),
+            }),
             tts,
         }
     }
@@ -399,18 +508,32 @@ impl<R: Renderer, G: Glide> Live<R, G> {
     /// Takes the rendered clip of a plan. The song on air must not have passed the clip's first frame.
     fn accept(&mut self, plan: Plan, clip: Clip) -> std::result::Result<(), String> {
         if clip.a_from < self.pos {
-            return Err(format!("the clip starts {:.2} s in the past", (self.pos - clip.a_from) as f64 / RATE));
+            return Err(format!(
+                "the clip starts {:.2} s in the past",
+                (self.pos - clip.a_from) as f64 / RATE
+            ));
         }
         let clip_out = self.out + (clip.a_from - self.pos) as u64;
         let (starts_out, one_out, ends_out) = self.frames_of(&plan);
         let now = self.now();
-        self.log.extend(plan.notes.iter().map(|n| format!("{now:.2} s: {n}")));
-        let planned = Planned { starts_out, one_out, ends_out, plan, clip, clip_out, started: false, one: false, ended: false };
+        self.log
+            .extend(plan.notes.iter().map(|n| format!("{now:.2} s: {n}")));
+        let planned = Planned {
+            starts_out,
+            one_out,
+            ends_out,
+            plan,
+            clip,
+            clip_out,
+            started: false,
+            one: false,
+            ended: false,
+        };
         // A line that came before the plan is placed now.
-        if let Some(voice) = self.next.as_mut().and_then(|n| n.voice.take()) {
-            if let Some((from, post, duck)) = slot_frames(&planned) {
-                self.talk = Talk::ending_at(voice, post, from.max(self.out), duck);
-            }
+        if let Some(voice) = self.next.as_mut().and_then(|n| n.voice.take())
+            && let Some((from, post, duck)) = slot_frames(&planned)
+        {
+            self.talk = Talk::ending_at(voice, post, from.max(self.out), duck);
         }
         self.planned = Some(planned);
         self.phase = Phase::Planned;
@@ -433,14 +556,20 @@ impl<R: Renderer, G: Glide> Live<R, G> {
             Ok(clip) => self.accept(plan, clip),
             Err(e) => {
                 self.max_lead = self.awaiting_lead / 2.0;
-                Err(format!("the transition of {} bars failed: {e}", self.awaiting_lead))
+                Err(format!(
+                    "the transition of {} bars failed: {e}",
+                    self.awaiting_lead
+                ))
             }
         };
         match result {
             Ok(()) => Vec::new(),
             Err(reason) => {
                 self.retry_after = self.out + RATE as u64 / 2;
-                vec![Event::PlanDropped { t: self.now(), reason }]
+                vec![Event::PlanDropped {
+                    t: self.now(),
+                    reason,
+                }]
             }
         }
     }
@@ -448,11 +577,18 @@ impl<R: Renderer, G: Glide> Live<R, G> {
     /// Fills as much of `out` as one phase gives; returns the frames written.
     fn fill(&mut self, out: &mut [[f32; 2]], events: &mut Vec<Event>) -> usize {
         let n = match &mut self.phase {
-            Phase::Song if self.pos >= self.on_air.frames() && self.awaiting.is_none() && self.next.is_some() => {
+            Phase::Song
+                if self.pos >= self.on_air.frames()
+                    && self.awaiting.is_none()
+                    && self.next.is_some() =>
+            {
                 // The song is over and no transition could be planned (the songs share no beat): the next
                 // song simply follows.
                 let next = self.next.take().expect("next");
-                self.log.push(format!("{:.2} s: the song is over without a transition, the next one starts", self.now()));
+                self.log.push(format!(
+                    "{:.2} s: the song is over without a transition, the next one starts",
+                    self.now()
+                ));
                 self.on_air = next.song;
                 self.pos = 0;
                 return 0;
@@ -485,7 +621,10 @@ impl<R: Renderer, G: Glide> Live<R, G> {
                     let p = self.planned.take().expect("planned");
                     let next = self.next.take().expect("next");
                     if seam > 0 {
-                        self.seam = Some(Seam { tail: p.clip.audio[p.clip.audio.len() - seam..].to_vec(), at: 0 });
+                        self.seam = Some(Seam {
+                            tail: p.clip.audio[p.clip.audio.len() - seam..].to_vec(),
+                            at: 0,
+                        });
                     }
                     self.on_air = next.song;
                     self.pos = p.clip.b_resume.round().max(0.0) as usize;
@@ -499,7 +638,15 @@ impl<R: Renderer, G: Glide> Live<R, G> {
                         let run_in = GLIDE_RUN_IN.min(self.pos);
                         let skip = (run_in as f64 * p.clip.ratio).round() as usize;
                         let at = self.pos as f64 - skip as f64 / p.clip.ratio;
-                        self.phase = Phase::Gliding { pending: Vec::new(), read: self.pos - run_in, at, skip, from_out: self.out, until_out: self.out + glide_frames, from_ratio: p.clip.ratio };
+                        self.phase = Phase::Gliding {
+                            pending: Vec::new(),
+                            read: self.pos - run_in,
+                            at,
+                            skip,
+                            from_out: self.out,
+                            until_out: self.out + glide_frames,
+                            from_ratio: p.clip.ratio,
+                        };
                     }
                     return 0;
                 }
@@ -520,10 +667,26 @@ impl<R: Renderer, G: Glide> Live<R, G> {
                 *at += n;
                 n
             }
-            Phase::Gliding { pending, read, at, skip, from_out, until_out, from_ratio } => {
+            Phase::Gliding {
+                pending,
+                read,
+                at,
+                skip,
+                from_out,
+                until_out,
+                from_ratio,
+            } => {
                 if pending.is_empty() {
                     let back = self.out >= *until_out + RATE as u64;
-                    let ratio = if back { 1.0 } else { *from_ratio + (1.0 - *from_ratio) * ((self.out - *from_out) as f64 / (*until_out - *from_out).max(1) as f64).min(1.0) };
+                    let ratio = if back {
+                        1.0
+                    } else {
+                        *from_ratio
+                            + (1.0 - *from_ratio)
+                                * ((self.out - *from_out) as f64
+                                    / (*until_out - *from_out).max(1) as f64)
+                                    .min(1.0)
+                    };
                     self.glide.set_ratio(ratio);
                     // Back at its own tempo for a second: from here the song plays as it is, and what the
                     // glide would have played next is blended into it.
@@ -531,7 +694,9 @@ impl<R: Renderer, G: Glide> Live<R, G> {
                     let mut made = Vec::new();
                     let mut block = vec![[0.0f32; 2]; 2048];
                     let song_from = at.round().max(0.0) as usize;
-                    while made.len() < wanted + *skip && *read < self.on_air.frames() + (4 * RATE as usize) {
+                    while made.len() < wanted + *skip
+                        && *read < self.on_air.frames() + (4 * RATE as usize)
+                    {
                         self.on_air.read(*read, &mut block);
                         *read += block.len();
                         made.extend(self.glide.process(&block));
@@ -572,7 +737,10 @@ impl<R: Renderer, G: Glide> Live<R, G> {
                     }
                     let w = (seam.at as f32 + 0.5) / len as f32;
                     let old = seam.tail[seam.at];
-                    *frame = [old[0] * (1.0 - w) + frame[0] * w, old[1] * (1.0 - w) + frame[1] * w];
+                    *frame = [
+                        old[0] * (1.0 - w) + frame[0] * w,
+                        old[1] * (1.0 - w) + frame[1] * w,
+                    ];
                     seam.at += 1;
                 }
                 if seam.at >= len {
@@ -600,15 +768,30 @@ impl<R: Renderer, G: Glide> Live<R, G> {
     }
 
     fn stats(&self, cpu_core_fraction: f64) -> Stats {
-        let mut s = Stats { beat_offset_ms: 0.0, voices_at_once: 1, melodies_at_once: 1, basses_at_once: 1, level_dip_db: 0.0, lookahead_s: self.cfg.lookahead_s as f32, cpu_core_fraction: cpu_core_fraction as f32 };
+        let mut s = Stats {
+            beat_offset_ms: 0.0,
+            voices_at_once: 1,
+            melodies_at_once: 1,
+            basses_at_once: 1,
+            level_dip_db: 0.0,
+            lookahead_s: self.cfg.lookahead_s as f32,
+            cpu_core_fraction: cpu_core_fraction as f32,
+        };
         if let (Some(p), Phase::Clip { at }) = (&self.planned, &self.phase) {
             // Where on the ruler the clip is, and what the lanes let through there.
             let u = p.plan.spec.clip[0] + *at as f64 / RATE / p.plan.bar_s;
             let open = |deck: &sone_core::Deck, stem: Stem, is_a: bool| -> bool {
-                let there = if is_a { deck.until.is_none_or(|until| u < until) } else { deck.from.is_none_or(|from| u >= from) };
+                let there = if is_a {
+                    deck.until.is_none_or(|until| u < until)
+                } else {
+                    deck.from.is_none_or(|from| u >= from)
+                };
                 there && deck.lanes.get(&stem).map_or(1.0, |l| lanes::at(l, u)) > 0.25
             };
-            let count = |stem: Stem| u8::from(open(&p.plan.spec.a, stem, true)) + u8::from(open(&p.plan.spec.b, stem, false));
+            let count = |stem: Stem| {
+                u8::from(open(&p.plan.spec.a, stem, true))
+                    + u8::from(open(&p.plan.spec.b, stem, false))
+            };
             s.voices_at_once = count(Stem::Vocals);
             s.melodies_at_once = count(Stem::Other);
             s.basses_at_once = count(Stem::Bass);
@@ -631,7 +814,11 @@ fn scale(x: &mut [[f32; 2]], gain: f32) {
 fn slot_frames(p: &Planned) -> Option<(u64, u64, f32)> {
     let slot = p.plan.tts.as_ref()?;
     let frame = |u: f64| -> u64 { (p.one_out as f64 + u * p.plan.bar_s * RATE).max(0.0) as u64 };
-    Some((frame(slot.from_u), frame(slot.post_u).saturating_sub((MARGIN_S * RATE) as u64), sone_plan::tts::DUCK_DB))
+    Some((
+        frame(slot.from_u),
+        frame(slot.post_u).saturating_sub((MARGIN_S * RATE) as u64),
+        sone_plan::tts::DUCK_DB,
+    ))
 }
 
 #[cfg(test)]
@@ -671,10 +858,19 @@ mod tests {
     impl Renderer for Placeholder {
         fn render(&mut self, plan: &Plan) -> Result<Clip> {
             let a_from = (plan.a_time(plan.spec.clip[0]) * RATE).round() as usize;
-            let frames = ((plan.spec.clip[1] - plan.spec.clip[0]) * plan.bar_s * RATE).round() as usize;
+            let frames =
+                ((plan.spec.clip[1] - plan.spec.clip[0]) * plan.bar_s * RATE).round() as usize;
             let bpb_b = f64::from(plan.spec.b.beats_per_bar);
             let b_end = beat_time(&self.b, plan.b_one_beat as f64 + plan.spec.clip[1] * bpb_b);
-            Ok(Clip { audio: vec![[-1.0, 9.0]; frames], a_from, b_resume: b_end * RATE, ratio: 1.0 / (1.0 + plan.fit.stretch_pct / 100.0), beat_offset_ms: 0.0, level_dip_db: 0.0, seam: 0 })
+            Ok(Clip {
+                audio: vec![[-1.0, 9.0]; frames],
+                a_from,
+                b_resume: b_end * RATE,
+                ratio: 1.0 / (1.0 + plan.fit.stretch_pct / 100.0),
+                beat_offset_ms: 0.0,
+                level_dip_db: 0.0,
+                seam: 0,
+            })
         }
     }
 
@@ -687,7 +883,11 @@ mod tests {
     }
 
     #[allow(non_upper_case_globals)]
-    const Through: Through = Through { ratio: 1.0, held: Vec::new(), at: 0.0 };
+    const Through: Through = Through {
+        ratio: 1.0,
+        held: Vec::new(),
+        at: 0.0,
+    };
 
     impl Glide for Through {
         fn set_ratio(&mut self, ratio: f64) {
@@ -706,14 +906,22 @@ mod tests {
             out
         }
         fn restart(&mut self, ratio: f64) {
-            *self = Through { ratio, held: Vec::new(), at: 0.0 };
+            *self = Through {
+                ratio,
+                held: Vec::new(),
+                at: 0.0,
+            };
         }
     }
 
     /// Talking Body → Yo No Lo Sé (both at 120 BPM), from the repo's beat tables.
     fn songs() -> (BeatTable, BeatTable) {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/analysis/beats");
-        let get = |id: &str| BeatTable::load(&dir.join(format!("{id}.json"))).expect("the repo's data/analysis/beats");
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/analysis/beats");
+        let get = |id: &str| {
+            BeatTable::load(&dir.join(format!("{id}.json")))
+                .expect("the repo's data/analysis/beats")
+        };
         (get("5vXnH99Tn0qAh84SWU5sfc"), get("5ihq4qbjaO2r5Ga9aGlsMj"))
     }
 
@@ -721,7 +929,16 @@ mod tests {
     fn one_transition_without_a_gap() {
         let (a, b) = songs();
         let start = (100.0 * RATE) as usize;
-        let mut live = Live::new(Box::new(Marked { table: a, mark: 1.0 }), start, Placeholder { b: b.clone() }, Through, Config::default());
+        let mut live = Live::new(
+            Box::new(Marked {
+                table: a,
+                mark: 1.0,
+            }),
+            start,
+            Placeholder { b: b.clone() },
+            Through,
+            Config::default(),
+        );
         let mut events = Vec::new();
         let mut audio = Vec::new();
         let mut block = vec![[0.0f32; 2]; 4410];
@@ -729,22 +946,46 @@ mod tests {
         for k in 0..900 {
             if k == 20 {
                 // Two seconds in, the listener asks for another song; the DJ wants five seconds for a line.
-                live.queue(Box::new(Marked { table: b.clone(), mark: 2.0 }), Some(5.0), When::Now);
+                live.queue(
+                    Box::new(Marked {
+                        table: b.clone(),
+                        mark: 2.0,
+                    }),
+                    Some(5.0),
+                    When::Now,
+                );
             }
             events.extend(live.pull(&mut block, &mut no_cpu));
             audio.extend_from_slice(&block);
         }
         let plan = events.iter().find_map(|e| match e {
-            Event::Plan { t, starts_at, one_at, ends_at, tts, .. } => Some((*t, *starts_at, *one_at, *ends_at, tts.clone())),
+            Event::Plan {
+                t,
+                starts_at,
+                one_at,
+                ends_at,
+                tts,
+                ..
+            } => Some((*t, *starts_at, *one_at, *ends_at, tts.clone())),
             _ => None,
         });
         let (t, starts, one, ends, tts) = plan.expect("a plan");
         // Planned right when the next song was known, and everything lies inside the look-ahead.
         assert!((2.0..2.2).contains(&t), "{t}");
-        assert!(starts > t && starts <= one && one <= ends, "{starts} {one} {ends}");
-        assert!(one - t <= 30.0 + 1e-6, "the one is {:.1} s after the plan", one - t);
+        assert!(
+            starts > t && starts <= one && one <= ends,
+            "{starts} {one} {ends}"
+        );
+        assert!(
+            one - t <= 30.0 + 1e-6,
+            "the one is {:.1} s after the plan",
+            one - t
+        );
         let tts = tts.expect("a slot for the line");
-        assert!(tts.max_seconds >= 5.0 && tts.must_end_by <= one + 1e-9 && tts.slot_from >= t, "{tts:?}");
+        assert!(
+            tts.max_seconds >= 5.0 && tts.must_end_by <= one + 1e-9 && tts.slot_from >= t,
+            "{tts:?}"
+        );
         let order: Vec<&str> = events
             .iter()
             .filter_map(|e| match e {
@@ -757,13 +998,30 @@ mod tests {
             })
             .collect();
         assert_eq!(order, ["plan", "started", "one", "ended"]);
-        assert!(events.iter().filter(|e| matches!(e, Event::Stats { .. })).count() >= 88);
+        assert!(
+            events
+                .iter()
+                .filter(|e| matches!(e, Event::Stats { .. }))
+                .count()
+                >= 88
+        );
         // Song A up to the clip, the clip, song B after it: every frame in its place.
-        let first_clip = audio.iter().position(|f| f[1] != 1.0).expect("the clip plays");
+        let first_clip = audio
+            .iter()
+            .position(|f| f[1] != 1.0)
+            .expect("the clip plays");
         let last_clip = audio.iter().rposition(|f| f[1] == 9.0).unwrap();
         // The clip comes in under the song within its first frames, then it plays alone.
-        assert!(audio[first_clip..first_clip + CLIP_HEAD].windows(2).all(|w| w[1][1] > w[0][1] && w[1][1] < 9.0));
-        assert!(audio[first_clip + CLIP_HEAD..=last_clip].iter().all(|f| f[1] == 9.0));
+        assert!(
+            audio[first_clip..first_clip + CLIP_HEAD]
+                .windows(2)
+                .all(|w| w[1][1] > w[0][1] && w[1][1] < 9.0)
+        );
+        assert!(
+            audio[first_clip + CLIP_HEAD..=last_clip]
+                .iter()
+                .all(|f| f[1] == 9.0)
+        );
         assert!(audio[last_clip + 1..].iter().all(|f| f[1] == 2.0));
         for (i, f) in audio[..first_clip].iter().enumerate() {
             assert_eq!(f[0], (start + i) as f32);
@@ -771,20 +1029,48 @@ mod tests {
         // Song B plays on without a jump: through the glide a frame may be left out or played twice,
         // after it the song is there frame for frame.
         let b_frames: Vec<f32> = audio[last_clip + 1..].iter().map(|f| f[0]).collect();
-        assert!(b_frames.windows(2).all(|w| (w[1] - w[0] - 1.0).abs() <= 1.01), "song B jumps");
+        assert!(
+            b_frames
+                .windows(2)
+                .all(|w| (w[1] - w[0] - 1.0).abs() <= 1.01),
+            "song B jumps"
+        );
         let end = &b_frames[b_frames.len() - 44100..];
-        assert!(end.windows(2).all(|w| w[1] == w[0] + 1.0), "after the glide song B is not the song itself");
+        assert!(
+            end.windows(2).all(|w| w[1] == w[0] + 1.0),
+            "after the glide song B is not the song itself"
+        );
         // The clip starts where the plan said.
-        assert!(((first_clip as f64 / RATE) - starts).abs() < 0.01, "{} {starts}", first_clip as f64 / RATE);
+        assert!(
+            ((first_clip as f64 / RATE) - starts).abs() < 0.01,
+            "{} {starts}",
+            first_clip as f64 / RATE
+        );
     }
 
     #[test]
     fn the_line_ends_on_its_post() {
         let (a, b) = songs();
-        let mut live = Live::new(Box::new(Marked { table: a, mark: 1.0 }), (100.0 * RATE) as usize, Placeholder { b: b.clone() }, Through, Config::default());
+        let mut live = Live::new(
+            Box::new(Marked {
+                table: a,
+                mark: 1.0,
+            }),
+            (100.0 * RATE) as usize,
+            Placeholder { b: b.clone() },
+            Through,
+            Config::default(),
+        );
         let mut block = vec![[0.0f32; 2]; 4410];
         let mut no_cpu = || Duration::ZERO;
-        live.queue(Box::new(Marked { table: b, mark: 2.0 }), Some(5.0), When::Now);
+        live.queue(
+            Box::new(Marked {
+                table: b,
+                mark: 2.0,
+            }),
+            Some(5.0),
+            When::Now,
+        );
         // The voice is a constant 100 on the left channel, so it can be told from the music's markers on the right.
         assert!(live.say(vec![[0.0, 100.0]; (4.0 * RATE) as usize]));
         let mut events = Vec::new();
@@ -798,13 +1084,28 @@ mod tests {
             _ => None,
         });
         let post = post.expect("a slot");
-        let spoken: Vec<usize> = audio.iter().enumerate().filter(|(_, f)| f[1] > 50.0).map(|(i, _)| i).collect();
-        let (first, last) = (*spoken.first().unwrap() as f64 / RATE, *spoken.last().unwrap() as f64 / RATE);
-        assert!((last - post).abs() < 0.01, "the line ends at {last:.3}, its post is {post:.3}");
+        let spoken: Vec<usize> = audio
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f[1] > 50.0)
+            .map(|(i, _)| i)
+            .collect();
+        let (first, last) = (
+            *spoken.first().unwrap() as f64 / RATE,
+            *spoken.last().unwrap() as f64 / RATE,
+        );
+        assert!(
+            (last - post).abs() < 0.01,
+            "the line ends at {last:.3}, its post is {post:.3}"
+        );
         assert!((last - first - 4.0).abs() < 0.01);
         // Under the line the music is 6 dB down.
         let mid = audio[((first + 2.0) * RATE) as usize];
-        assert!(((mid[1] - 100.0) / 1.0 - 0.501).abs() < 0.01 || ((mid[1] - 100.0) / 9.0 - 0.501).abs() < 0.01, "{mid:?}");
+        assert!(
+            ((mid[1] - 100.0) / 1.0 - 0.501).abs() < 0.01
+                || ((mid[1] - 100.0) / 9.0 - 0.501).abs() < 0.01,
+            "{mid:?}"
+        );
     }
 
     #[test]
@@ -812,32 +1113,83 @@ mod tests {
         let (a, b) = songs();
         let natural = plan(&a, &b, &PlanOptions::default()).expect("a plan").one_s;
         let start = natural - 70.0;
-        let mut live = Live::new(Box::new(Marked { table: a, mark: 1.0 }), (start * RATE) as usize, Placeholder { b: b.clone() }, Through, Config::default());
+        let mut live = Live::new(
+            Box::new(Marked {
+                table: a,
+                mark: 1.0,
+            }),
+            (start * RATE) as usize,
+            Placeholder { b: b.clone() },
+            Through,
+            Config::default(),
+        );
         let mut block = vec![[0.0f32; 2]; 4410];
         let mut no_cpu = || Duration::ZERO;
-        live.queue(Box::new(Marked { table: b, mark: 2.0 }), None, When::AtEnd);
+        live.queue(
+            Box::new(Marked {
+                table: b,
+                mark: 2.0,
+            }),
+            None,
+            When::AtEnd,
+        );
         let mut events = Vec::new();
         for _ in 0..1000 {
             events.extend(live.pull(&mut block, &mut no_cpu));
         }
-        let Some(Event::Plan { t, one_at, .. }) = events.iter().find(|e| matches!(e, Event::Plan { .. })) else { panic!("no plan") };
+        let Some(Event::Plan { t, one_at, .. }) =
+            events.iter().find(|e| matches!(e, Event::Plan { .. }))
+        else {
+            panic!("no plan")
+        };
         // The one is where the song's end puts it, and the plan was made when that came into sight.
         assert!((one_at - 70.0).abs() < 0.05, "the one at {one_at}");
         assert!(*t > 30.0 && one_at - t <= 30.0 + 1e-6, "planned at {t}");
-        assert!(events.iter().any(|e| matches!(e, Event::TransitionEnded { .. })), "{:?}", events.iter().filter(|e| !matches!(e, Event::Stats { .. })).collect::<Vec<_>>());
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::TransitionEnded { .. })),
+            "{:?}",
+            events
+                .iter()
+                .filter(|e| !matches!(e, Event::Stats { .. }))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
     fn audio_rendered_outside_arrives_later() {
         let (a, b) = songs();
-        let cfg = Config { render_outside: true, ..Config::default() };
-        let mut live = Live::new(Box::new(Marked { table: a, mark: 1.0 }), (100.0 * RATE) as usize, Placeholder { b: b.clone() }, Through, cfg);
+        let cfg = Config {
+            render_outside: true,
+            ..Config::default()
+        };
+        let mut live = Live::new(
+            Box::new(Marked {
+                table: a,
+                mark: 1.0,
+            }),
+            (100.0 * RATE) as usize,
+            Placeholder { b: b.clone() },
+            Through,
+            cfg,
+        );
         let mut outside = Placeholder { b: b.clone() };
         let mut block = vec![[0.0f32; 2]; 4410];
         let mut no_cpu = || Duration::ZERO;
-        live.queue(Box::new(Marked { table: b.clone(), mark: 2.0 }), None, When::Now);
+        live.queue(
+            Box::new(Marked {
+                table: b.clone(),
+                mark: 2.0,
+            }),
+            None,
+            When::Now,
+        );
         let mut events = live.pull(&mut block, &mut no_cpu);
-        assert!(matches!(events[0], Event::Plan { .. }), "announced at once: {events:?}");
+        assert!(
+            matches!(events[0], Event::Plan { .. }),
+            "announced at once: {events:?}"
+        );
         let requests = live.take_requests();
         assert_eq!(requests.len(), 1);
         // The audio takes 1.5 s to come; the song plays on meanwhile.
@@ -864,38 +1216,94 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["plan", "started", "one", "ended"]);
-        let (Some(Event::Plan { starts_at, .. }), Some(first_clip)) = (events.first(), audio.iter().position(|f| f[1] != 1.0)) else { panic!("no clip") };
-        assert!(((first_clip + 4410) as f64 / RATE - starts_at).abs() < 0.01, "the clip plays where the plan said");
+        let (Some(Event::Plan { starts_at, .. }), Some(first_clip)) =
+            (events.first(), audio.iter().position(|f| f[1] != 1.0))
+        else {
+            panic!("no clip")
+        };
+        assert!(
+            ((first_clip + 4410) as f64 / RATE - starts_at).abs() < 0.01,
+            "the clip plays where the plan said"
+        );
     }
 
     #[test]
     fn audio_that_comes_too_late_is_dropped_and_planned_again() {
         let (a, b) = songs();
-        let cfg = Config { render_outside: true, ..Config::default() };
+        let cfg = Config {
+            render_outside: true,
+            ..Config::default()
+        };
         // Far from the song's end, as after a skip: the transition is due within the look-ahead.
-        let mut live = Live::new(Box::new(Marked { table: a, mark: 1.0 }), (100.0 * RATE) as usize, Placeholder { b: b.clone() }, Through, cfg);
+        let mut live = Live::new(
+            Box::new(Marked {
+                table: a,
+                mark: 1.0,
+            }),
+            (100.0 * RATE) as usize,
+            Placeholder { b: b.clone() },
+            Through,
+            cfg,
+        );
         let mut block = vec![[0.0f32; 2]; 4410];
         let mut no_cpu = || Duration::ZERO;
-        live.queue(Box::new(Marked { table: b, mark: 2.0 }), None, When::Now);
+        live.queue(
+            Box::new(Marked {
+                table: b,
+                mark: 2.0,
+            }),
+            None,
+            When::Now,
+        );
         let mut events = Vec::new();
         let mut asked = 0;
         for _ in 0..400 {
             events.extend(live.pull(&mut block, &mut no_cpu));
             asked += live.take_requests().len();
         }
-        let dropped = events.iter().filter(|e| matches!(e, Event::PlanDropped { .. })).count();
-        let plans = events.iter().filter(|e| matches!(e, Event::Plan { .. })).count();
-        assert!(dropped >= 1 && plans == dropped + usize::from(plans > dropped) && asked == plans, "{plans} plans, {dropped} dropped, {asked} asked for");
-        assert!(!events.iter().any(|e| matches!(e, Event::TransitionStarted { .. })), "nothing starts without audio");
+        let dropped = events
+            .iter()
+            .filter(|e| matches!(e, Event::PlanDropped { .. }))
+            .count();
+        let plans = events
+            .iter()
+            .filter(|e| matches!(e, Event::Plan { .. }))
+            .count();
+        assert!(
+            dropped >= 1 && plans == dropped + usize::from(plans > dropped) && asked == plans,
+            "{plans} plans, {dropped} dropped, {asked} asked for"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::TransitionStarted { .. })),
+            "nothing starts without audio"
+        );
     }
 
     #[test]
     fn a_line_too_long_for_its_slot_is_refused() {
         let (a, b) = songs();
-        let mut live = Live::new(Box::new(Marked { table: a, mark: 1.0 }), (100.0 * RATE) as usize, Placeholder { b: b.clone() }, Through, Config::default());
+        let mut live = Live::new(
+            Box::new(Marked {
+                table: a,
+                mark: 1.0,
+            }),
+            (100.0 * RATE) as usize,
+            Placeholder { b: b.clone() },
+            Through,
+            Config::default(),
+        );
         let mut block = vec![[0.0f32; 2]; 4410];
         let mut no_cpu = || Duration::ZERO;
-        live.queue(Box::new(Marked { table: b, mark: 2.0 }), Some(4.0), When::Now);
+        live.queue(
+            Box::new(Marked {
+                table: b,
+                mark: 2.0,
+            }),
+            Some(4.0),
+            When::Now,
+        );
         live.pull(&mut block, &mut no_cpu);
         assert!(!live.say(vec![[0.0; 2]; (25.0 * RATE) as usize]));
     }

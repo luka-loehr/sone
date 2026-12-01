@@ -18,7 +18,10 @@ pub struct Beats {
 
 impl Beats {
     pub fn from_flagged(v: &[(f64, bool)]) -> Self {
-        Self { times: v.iter().map(|b| b.0).collect(), downbeat: v.iter().map(|b| b.1).collect() }
+        Self {
+            times: v.iter().map(|b| b.0).collect(),
+            downbeat: v.iter().map(|b| b.1).collect(),
+        }
     }
 
     /// The Python reference's `.beats` text: "seconds [flag]" per line.
@@ -26,9 +29,12 @@ impl Beats {
         let mut b = Self::default();
         for line in text.lines() {
             let mut p = line.split_whitespace();
-            let Some(t) = p.next().and_then(|v| v.parse::<f64>().ok()) else { continue };
+            let Some(t) = p.next().and_then(|v| v.parse::<f64>().ok()) else {
+                continue;
+            };
             b.times.push(t);
-            b.downbeat.push(p.next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) == 1);
+            b.downbeat
+                .push(p.next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) == 1);
         }
         b
     }
@@ -80,8 +86,15 @@ pub fn count(beats: &Beats) -> Counting {
         }
     }
     let bar_phase = argmax(&votes.map(f64::from));
-    let down: Vec<usize> = (0..b.len()).filter(|&i| idx[i].rem_euclid(4) == bar_phase as i64).collect();
-    Counting { idx, bar_phase, votes, down }
+    let down: Vec<usize> = (0..b.len())
+        .filter(|&i| idx[i].rem_euclid(4) == bar_phase as i64)
+        .collect();
+    Counting {
+        idx,
+        bar_phase,
+        votes,
+        down,
+    }
 }
 
 /// Sample indices where the per-bar and per-beat segments of [`analyse`]
@@ -104,7 +117,12 @@ pub fn analyse(id: &str, beats: &Beats, m: &Measurements) -> anyhow::Result<Stru
     anyhow::ensure!(b.len() >= 40, "{id}: only {} beats", b.len());
     let iv: Vec<f64> = b.windows(2).map(|w| w[1] - w[0]).collect();
     let t = median(&iv);
-    let Counting { idx, bar_phase, votes, down } = count(beats);
+    let Counting {
+        idx,
+        bar_phase,
+        votes,
+        down,
+    } = count(beats);
     // the longest run of regular intervals is the song's steady part
     let (mut best, mut cur, mut start) = ((0usize, 0usize), 0usize, 0usize);
     for (i, &d) in iv.iter().enumerate() {
@@ -123,7 +141,11 @@ pub fn analyse(id: &str, beats: &Beats, m: &Measurements) -> anyhow::Result<Stru
     let (s0, s1) = best;
     let xs: Vec<f64> = (0..=s1 - s0).map(|k| k as f64).collect();
     let (tfit, t0fit) = lstsq_line(&xs, &b[s0..=s1]);
-    let resid: Vec<f64> = xs.iter().zip(&b[s0..=s1]).map(|(&k, &y)| y - (tfit * k + t0fit)).collect();
+    let resid: Vec<f64> = xs
+        .iter()
+        .zip(&b[s0..=s1])
+        .map(|(&k, &y)| y - (tfit * k + t0fit))
+        .collect();
     let rms = (resid.iter().map(|r| r * r).sum::<f64>() / resid.len() as f64).sqrt();
     let rmax = resid.iter().fold(0.0f64, |a, r| a.max(r.abs()));
     let x32: Vec<f64> = (0..32).map(f64::from).collect();
@@ -137,13 +159,27 @@ pub fn analyse(id: &str, beats: &Beats, m: &Measurements) -> anyhow::Result<Stru
     let delta = drum_delta(b, m);
     let bars: Vec<f64> = down.iter().map(|&i| b[i]).collect();
     anyhow::ensure!(bars.len() >= 8, "{id}: only {} bars", bars.len());
-    let mix_db: Vec<f64> = bars.windows(2).map(|w| m.seg_db(Lane::Mix, w[0], w[1])).collect();
+    let mix_db: Vec<f64> = bars
+        .windows(2)
+        .map(|w| m.seg_db(Lane::Mix, w[0], w[1]))
+        .collect();
     let loud = percentile(&mix_db, 90.0);
-    let lanes = [Lane::Mix, Lane::Vocals, Lane::Drums, Lane::Kick, Lane::Hats, Lane::Bass, Lane::Other];
+    let lanes = [
+        Lane::Mix,
+        Lane::Vocals,
+        Lane::Drums,
+        Lane::Kick,
+        Lane::Hats,
+        Lane::Bass,
+        Lane::Other,
+    ];
     let mut rows = Vec::with_capacity(bars.len() - 1);
     for (i, w) in bars.windows(2).enumerate() {
         let (t0, t1) = (w[0], w[1]);
-        let l: Vec<f32> = lanes.iter().map(|&lane| round_to(m.seg_db(lane, t0, t1) - loud, 1) as f32).collect();
+        let l: Vec<f32> = lanes
+            .iter()
+            .map(|&lane| round_to(m.seg_db(lane, t0, t1) - loud, 1) as f32)
+            .collect();
         let bt: Vec<f64> = (0..5).map(|j| t0 + (t1 - t0) * j as f64 / 4.0).collect();
         let mut vb = [0.0f32; 4];
         for j in 0..4 {
@@ -172,15 +208,22 @@ pub fn analyse(id: &str, beats: &Beats, m: &Measurements) -> anyhow::Result<Stru
         }
     }
     let nov = novelty(&rows);
-    let ph8: Vec<f64> = (0..8).map(|p| nov.iter().skip(p).step_by(8).sum()).collect();
-    let ph4: Vec<f64> = (0..4).map(|p| nov.iter().skip(p).step_by(4).sum()).collect();
+    let ph8: Vec<f64> = (0..8)
+        .map(|p| nov.iter().skip(p).step_by(8).sum())
+        .collect();
+    let ph4: Vec<f64> = (0..4)
+        .map(|p| nov.iter().skip(p).step_by(4).sum())
+        .collect();
     let json = TrackAnalysis {
         id: id.to_string(),
         duration: round_to(m.len as f64 / SR, 2),
         bpm: round_to(60.0 / tfit, 3),
         beat_s: tfit,
         t0: t0fit,
-        grid_resid_ms: GridResidual { rms: round_to(rms * 1000.0, 1) as f32, max: round_to(rmax * 1000.0, 1) as f32 },
+        grid_resid_ms: GridResidual {
+            rms: round_to(rms * 1000.0, 1) as f32,
+            max: round_to(rmax * 1000.0, 1) as f32,
+        },
         steady: vec![b[s0], b[s1]],
         local_bpm: local,
         drum_delta_ms: round_to(delta * 1000.0, 1) as f32,
@@ -195,7 +238,16 @@ pub fn analyse(id: &str, beats: &Beats, m: &Measurements) -> anyhow::Result<Stru
         beats: b.iter().map(|&v| round_to(v, 4)).collect(),
         beat_idx: idx.clone(),
     };
-    Ok(Structure { json, bar_times: bars, down, idx, loud, vref, beat_s: tfit, flags: beats.downbeat.clone() })
+    Ok(Structure {
+        json,
+        bar_times: bars,
+        down,
+        idx,
+        loud,
+        vref,
+        beat_s: tfit,
+        flags: beats.downbeat.clone(),
+    })
 }
 
 /// Change of the (rounded, −40-clamped) stem levels across each bar line:
@@ -203,11 +255,18 @@ pub fn analyse(id: &str, beats: &Beats, m: &Measurements) -> anyhow::Result<Stru
 pub fn novelty(rows: &[BarRow]) -> Vec<f64> {
     let feat: Vec<[f64; 6]> = rows
         .iter()
-        .map(|r| [r.vocals, r.drums, r.kick, r.bass, r.other, r.hats].map(|v| f64::from(v).max(-40.0)))
+        .map(|r| {
+            [r.vocals, r.drums, r.kick, r.bass, r.other, r.hats].map(|v| f64::from(v).max(-40.0))
+        })
         .collect();
     let mut nov = vec![0.0; rows.len()];
     for i in 2..rows.len().saturating_sub(2) {
-        nov[i] = (0..6).map(|j| ((feat[i][j] + feat[i + 1][j]) / 2.0 - (feat[i - 2][j] + feat[i - 1][j]) / 2.0).abs()).sum();
+        nov[i] = (0..6)
+            .map(|j| {
+                ((feat[i][j] + feat[i + 1][j]) / 2.0 - (feat[i - 2][j] + feat[i - 1][j]) / 2.0)
+                    .abs()
+            })
+            .sum();
     }
     nov
 }
@@ -219,11 +278,29 @@ fn drum_delta(beats: &[f64], m: &Measurements) -> f64 {
     let per = H / HOP;
     let c = &m.cum[Lane::Drums as usize];
     let n = m.len / H;
-    let e: Vec<f64> = (0..n).map(|i| (c[(i + 1) * per] - c[i * per]) / H as f64).collect();
+    let e: Vec<f64> = (0..n)
+        .map(|i| (c[(i + 1) * per] - c[i * per]) / H as f64)
+        .collect();
     // np.convolve(e, ones(4) / 4, "same"): e[i-2..=i+1]
-    let smooth: Vec<f64> = (0..n).map(|i| (i as i64 - 2..=i as i64 + 1).filter(|&j| j >= 0 && (j as usize) < n).map(|j| e[j as usize]).sum::<f64>() / 4.0).collect();
+    let smooth: Vec<f64> = (0..n)
+        .map(|i| {
+            (i as i64 - 2..=i as i64 + 1)
+                .filter(|&j| j >= 0 && (j as usize) < n)
+                .map(|j| e[j as usize])
+                .sum::<f64>()
+                / 4.0
+        })
+        .collect();
     let l: Vec<f64> = smooth.iter().map(|v| (v + 1e-7).log10()).collect();
-    let env: Vec<f64> = (0..n).map(|i| if i == 0 { 0.0 } else { (l[i] - l[i - 1]).max(0.0) }).collect();
+    let env: Vec<f64> = (0..n)
+        .map(|i| {
+            if i == 0 {
+                0.0
+            } else {
+                (l[i] - l[i - 1]).max(0.0)
+            }
+        })
+        .collect();
     let mut best = (f64::NEG_INFINITY, 0.0);
     for k in 0..=100 {
         let s = -0.05 + k as f64 * 0.001;

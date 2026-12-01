@@ -11,21 +11,40 @@ fn main() -> anyhow::Result<()> {
         bail!("usage: stretch <in.wav> <out.wav> <ratio> [--stream <chunk frames>] [--splice]");
     }
     let ratio: f64 = args[3].parse().context("ratio")?;
-    let stream: Option<usize> = args.iter().position(|a| a == "--stream").map(|i| args[i + 1].parse()).transpose()?;
-    let method = if args.iter().any(|a| a == "--splice") { sone_dsp::stretch::Method::Splice } else { sone_dsp::stretch::Method::PhaseVocoder };
+    let stream: Option<usize> = args
+        .iter()
+        .position(|a| a == "--stream")
+        .map(|i| args[i + 1].parse())
+        .transpose()?;
+    let method = if args.iter().any(|a| a == "--splice") {
+        sone_dsp::stretch::Method::Splice
+    } else {
+        sone_dsp::stretch::Method::PhaseVocoder
+    };
     let mut r = hound::WavReader::open(&args[1])?;
     let spec = r.spec();
     if spec.channels != 2 || spec.sample_rate != 44100 {
-        bail!("need stereo 44.1 kHz, got {} ch {} Hz", spec.channels, spec.sample_rate);
+        bail!(
+            "need stereo 44.1 kHz, got {} ch {} Hz",
+            spec.channels,
+            spec.sample_rate
+        );
     }
     let flat: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>()?,
         hound::SampleFormat::Int => {
             let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
-            r.samples::<i32>().map(|s| s.map(|v| v as f32 * scale)).collect::<Result<_, _>>()?
+            r.samples::<i32>()
+                .map(|s| s.map(|v| v as f32 * scale))
+                .collect::<Result<_, _>>()?
         }
     };
-    let x: Vec<[f32; 2]> = flat.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
+    let x: Vec<[f32; 2]> = flat
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1]])
+        .collect();
     let t0 = std::time::Instant::now();
     let (y, stats) = match stream {
         None => sone_dsp::stretch::stretch_with(&x, ratio, method),
@@ -36,13 +55,25 @@ fn main() -> anyhow::Result<()> {
                 out.extend(s.process(c));
             }
             out.extend(s.flush());
-            (out.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect(), s.stats())
+            (
+                out.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| [c[0], c[1]])
+                    .collect(),
+                s.stats(),
+            )
         }
     };
     let secs = t0.elapsed().as_secs_f64();
     let mut w = hound::WavWriter::create(
         &args[2],
-        hound::WavSpec { channels: 2, sample_rate: 44100, bits_per_sample: 32, sample_format: hound::SampleFormat::Float },
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: 44100,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
     )?;
     for v in &y {
         w.write_sample(v[0])?;

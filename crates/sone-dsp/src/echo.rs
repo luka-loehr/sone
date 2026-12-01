@@ -5,7 +5,14 @@ use crate::filter::{Band, butter};
 
 /// Each repeat is the previous one band-passed once more and `feedback` quieter,
 /// and repeats alternate sides (ping-pong, the far side at 0.8).
-pub fn echo(x: &[[f32; 2]], delay_s: f64, feedback: f64, repeats: usize, hp: f64, lp: f64) -> Vec<[f32; 2]> {
+pub fn echo(
+    x: &[[f32; 2]],
+    delay_s: f64,
+    feedback: f64,
+    repeats: usize,
+    hp: f64,
+    lp: f64,
+) -> Vec<[f32; 2]> {
     let n = x.len();
     let d = crate::np::iround(delay_s * SR).max(0) as usize;
     let mut wet = vec![[0.0f32; 2]; n];

@@ -20,7 +20,10 @@ impl C {
     }
     fn div(self, o: C) -> C {
         let d = o.0 * o.0 + o.1 * o.1;
-        C((self.0 * o.0 + self.1 * o.1) / d, (self.1 * o.0 - self.0 * o.1) / d)
+        C(
+            (self.0 * o.0 + self.1 * o.1) / d,
+            (self.1 * o.0 - self.0 * o.1) / d,
+        )
     }
     fn scale(self, k: f64) -> C {
         C(self.0 * k, self.1 * k)
@@ -64,11 +67,19 @@ impl Sos {
         let (poles, zero_at, gain): (Vec<C>, Vec<f64>, f64) = match band {
             Band::Lowpass(f) => {
                 let w = warp(f);
-                (proto.iter().map(|p| p.scale(w)).collect(), vec![], w.powi(ORDER as i32))
+                (
+                    proto.iter().map(|p| p.scale(w)).collect(),
+                    vec![],
+                    w.powi(ORDER as i32),
+                )
             }
             Band::Highpass(f) => {
                 let w = warp(f);
-                (proto.iter().map(|p| C(w, 0.0).div(*p)).collect(), vec![0.0; ORDER], 1.0)
+                (
+                    proto.iter().map(|p| C(w, 0.0).div(*p)).collect(),
+                    vec![0.0; ORDER],
+                    1.0,
+                )
             }
             Band::Bandpass(lo, hi) => {
                 let (w1, w2) = (warp(lo), warp(hi));
@@ -86,7 +97,10 @@ impl Sos {
         };
         // bilinear transform; zeros at infinity land on z = -1
         let zd: Vec<f64> = zero_at.iter().map(|&z| (fs2 + z) / (fs2 - z)).collect();
-        let pd: Vec<C> = poles.iter().map(|&p| C(fs2, 0.0).add(p).div(C(fs2, 0.0).sub(p))).collect();
+        let pd: Vec<C> = poles
+            .iter()
+            .map(|&p| C(fs2, 0.0).add(p).div(C(fs2, 0.0).sub(p)))
+            .collect();
         let mut num = C(1.0, 0.0);
         for &z in &zero_at {
             num = num.mul(C(fs2 - z, 0.0));
@@ -106,11 +120,24 @@ impl Sos {
         let mut sections = Vec::with_capacity(n);
         for (i, p) in upper.iter().enumerate() {
             // a band-pass pairs one zero at +1 with one at -1
-            let (z1, z2) = if matches!(band, Band::Bandpass(..)) { (zeros[i], zeros[zeros.len() - 1 - i]) } else { (zeros[2 * i], zeros[2 * i + 1]) };
+            let (z1, z2) = if matches!(band, Band::Bandpass(..)) {
+                (zeros[i], zeros[zeros.len() - 1 - i])
+            } else {
+                (zeros[2 * i], zeros[2 * i + 1])
+            };
             let g = if i == 0 { k } else { 1.0 };
-            sections.push([g, -g * (z1 + z2), g * z1 * z2, -2.0 * p.0, p.0 * p.0 + p.1 * p.1]);
+            sections.push([
+                g,
+                -g * (z1 + z2),
+                g * z1 * z2,
+                -2.0 * p.0,
+                p.0 * p.0 + p.1 * p.1,
+            ]);
         }
-        Self { state: vec![[0.0; 2]; n], sections }
+        Self {
+            state: vec![[0.0; 2]; n],
+            sections,
+        }
     }
 
     #[inline]
@@ -132,12 +159,18 @@ mod tests {
 
     fn impulse(band: Band) -> Vec<f64> {
         let mut f = Sos::butter4(band, 44_100.0);
-        (0..64).map(|i| f.tick(if i == 0 { 1.0 } else { 0.0 })).collect()
+        (0..64)
+            .map(|i| f.tick(if i == 0 { 1.0 } else { 0.0 }))
+            .collect()
     }
 
     fn close(got: &[f64], idx: &[usize], want: &[f64]) {
         for (&i, &w) in idx.iter().zip(want) {
-            assert!((got[i] - w).abs() <= 1e-9 * (1.0 + w.abs()) + 1e-12, "sample {i}: {} vs {w}", got[i]);
+            assert!(
+                (got[i] - w).abs() <= 1e-9 * (1.0 + w.abs()) + 1e-12,
+                "sample {i}: {} vs {w}",
+                got[i]
+            );
         }
     }
 
@@ -146,8 +179,44 @@ mod tests {
     #[allow(clippy::excessive_precision)]
     fn matches_scipy() {
         let idx = [0, 1, 2, 5, 10, 30, 63];
-        close(&impulse(Band::Lowpass(150.0)), &idx, &[1.2680874150452645e-08, 1.0073882233148770e-07, 3.9943427605567243e-07, 4.3413429863617450e-06, 3.0660117043524213e-05, 6.0684077535369096e-04, 3.3092986260956775e-03]);
-        close(&impulse(Band::Bandpass(1500.0, 6000.0)), &idx, &[0.00516740384148385, 0.02969332205448673, 0.07298491233844048, -0.05709639311919804, 0.03956218523106969, -0.02035269730720528, 0.00057687438324183]);
-        close(&impulse(Band::Highpass(5000.0)), &idx, &[3.8482177972162307e-01, -7.1019458580750250e-01, 1.3253631417016770e-02, 6.5902019824472455e-02, 1.4431964948149740e-04, 2.4220705172525031e-04, -6.1466070495685446e-08]);
+        close(
+            &impulse(Band::Lowpass(150.0)),
+            &idx,
+            &[
+                1.2680874150452645e-08,
+                1.0073882233148770e-07,
+                3.9943427605567243e-07,
+                4.3413429863617450e-06,
+                3.0660117043524213e-05,
+                6.0684077535369096e-04,
+                3.3092986260956775e-03,
+            ],
+        );
+        close(
+            &impulse(Band::Bandpass(1500.0, 6000.0)),
+            &idx,
+            &[
+                0.00516740384148385,
+                0.02969332205448673,
+                0.07298491233844048,
+                -0.05709639311919804,
+                0.03956218523106969,
+                -0.02035269730720528,
+                0.00057687438324183,
+            ],
+        );
+        close(
+            &impulse(Band::Highpass(5000.0)),
+            &idx,
+            &[
+                3.8482177972162307e-01,
+                -7.1019458580750250e-01,
+                1.3253631417016770e-02,
+                6.5902019824472455e-02,
+                1.4431964948149740e-04,
+                2.4220705172525031e-04,
+                -6.1466070495685446e-08,
+            ],
+        );
     }
 }

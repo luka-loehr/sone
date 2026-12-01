@@ -119,7 +119,11 @@ pub fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
     }
     let slope = (fp[j + 1] - fp[j]) / (xp[j + 1] - xp[j]);
     let r = slope * (x - xp[j]) + fp[j];
-    if r.is_nan() { slope * (x - xp[j + 1]) + fp[j + 1] } else { r }
+    if r.is_nan() {
+        slope * (x - xp[j + 1]) + fp[j + 1]
+    } else {
+        r
+    }
 }
 
 /// `np.searchsorted(xp, x, side="right") - 1`.
@@ -224,7 +228,11 @@ pub fn median(x: &[f64]) -> f64 {
     let mut v = x.to_vec();
     v.sort_by(|a, b| a.total_cmp(b));
     let n = v.len();
-    if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    }
 }
 
 /// `np.linspace(start, stop, num)`.
@@ -251,9 +259,21 @@ mod tests {
         // scipy: an impulse at 10 reaches outputs 8..=13 for size 6, 8..=12 for size 5.
         let mut x = vec![0.0; 20];
         x[10] = 1.0;
-        let nz = |v: Vec<f64>| v.iter().enumerate().filter(|(_, a)| a.abs() > 1e-12).map(|(i, _)| i).collect::<Vec<_>>();
-        assert_eq!(nz(uniform_filter1d(&x, 6, Edge::Reflect)), (8..=13).collect::<Vec<_>>());
-        assert_eq!(nz(uniform_filter1d(&x, 5, Edge::Reflect)), (8..=12).collect::<Vec<_>>());
+        let nz = |v: Vec<f64>| {
+            v.iter()
+                .enumerate()
+                .filter(|(_, a)| a.abs() > 1e-12)
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            nz(uniform_filter1d(&x, 6, Edge::Reflect)),
+            (8..=13).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            nz(uniform_filter1d(&x, 5, Edge::Reflect)),
+            (8..=12).collect::<Vec<_>>()
+        );
         let z: Vec<f64> = (0..6).map(f64::from).collect();
         let r = uniform_filter1d(&z, 3, Edge::Reflect);
         assert!((r[0] - 1.0 / 3.0).abs() < 1e-12 && (r[5] - 14.0 / 3.0).abs() < 1e-12);
@@ -263,10 +283,25 @@ mod tests {
     fn minimum_window_matches_scipy() {
         let mut y = vec![1.0f32; 20];
         y[10] = 0.0;
-        let zeros = |v: Vec<f32>| v.iter().enumerate().filter(|(_, a)| **a == 0.0).map(|(i, _)| i).collect::<Vec<_>>();
-        assert_eq!(zeros(minimum_filter1d(&y, 6, Edge::Reflect, -2)), (6..=11).collect::<Vec<_>>());
-        assert_eq!(zeros(minimum_filter1d(&y, 8, Edge::Reflect, -3)), (4..=11).collect::<Vec<_>>());
-        assert_eq!(zeros(minimum_filter1d(&y, 5, Edge::Reflect, 0)), (8..=12).collect::<Vec<_>>());
+        let zeros = |v: Vec<f32>| {
+            v.iter()
+                .enumerate()
+                .filter(|(_, a)| **a == 0.0)
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            zeros(minimum_filter1d(&y, 6, Edge::Reflect, -2)),
+            (6..=11).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            zeros(minimum_filter1d(&y, 8, Edge::Reflect, -3)),
+            (4..=11).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            zeros(minimum_filter1d(&y, 5, Edge::Reflect, 0)),
+            (8..=12).collect::<Vec<_>>()
+        );
     }
 
     #[test]

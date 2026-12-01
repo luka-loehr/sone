@@ -78,10 +78,14 @@ impl Optim {
 /// Read a config, applying `section.key=value` overrides (values parsed as
 /// TOML, falling back to a string).
 pub fn load<T: DeserializeOwned>(path: &Path, overrides: &[String]) -> Result<T> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let mut value: toml::Table = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut value: toml::Table =
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
     for o in overrides {
-        let (key, raw) = o.split_once('=').with_context(|| format!("override {o}: expected key=value"))?;
+        let (key, raw) = o
+            .split_once('=')
+            .with_context(|| format!("override {o}: expected key=value"))?;
         let parsed: toml::Value = toml::from_str::<toml::Table>(&format!("v = {raw}"))
             .ok()
             .and_then(|mut t| t.remove("v"))
@@ -89,14 +93,19 @@ pub fn load<T: DeserializeOwned>(path: &Path, overrides: &[String]) -> Result<T>
         let parts: Vec<&str> = key.split('.').collect();
         let mut table = &mut value;
         for p in &parts[..parts.len() - 1] {
-            table = match table.entry(p.to_string()).or_insert_with(|| toml::Value::Table(Default::default())) {
+            table = match table
+                .entry(p.to_string())
+                .or_insert_with(|| toml::Value::Table(Default::default()))
+            {
                 toml::Value::Table(t) => t,
                 _ => bail!("override {key}: {p} is not a table"),
             };
         }
         table.insert(parts[parts.len() - 1].to_string(), parsed);
     }
-    toml::Value::Table(value).try_into().with_context(|| format!("config {}", path.display()))
+    toml::Value::Table(value)
+        .try_into()
+        .with_context(|| format!("config {}", path.display()))
 }
 
 /// Expand a leading `~/` (relative paths stay relative to the working directory).

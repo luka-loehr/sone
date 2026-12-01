@@ -49,7 +49,13 @@ pub struct Profile {
 impl Profile {
     /// Add the ruler beats `ks` of `grid` (beat `k` at `grid.at(k)`; position
     /// `k mod 4`).
-    pub fn add(&mut self, m: &Measurements, chroma: &Chroma, grid: &Grid, ks: impl Iterator<Item = i64>) {
+    pub fn add(
+        &mut self,
+        m: &Measurements,
+        chroma: &Chroma,
+        grid: &Grid,
+        ks: impl Iterator<Item = i64>,
+    ) {
         let step = grid.period;
         for k in ks {
             let t = grid.at(k as f64);
@@ -73,8 +79,20 @@ impl Profile {
 
     /// Means per position.
     pub fn means(&self) -> ([f64; 4], [f64; 4], [f64; 4]) {
-        let mean = |v: &[f64; 4], n: &[usize; 4]| -> [f64; 4] { std::array::from_fn(|p| if n[p] > 0 { v[p] / n[p] as f64 } else { f64::NAN }) };
-        (mean(&self.kick, &self.n), mean(&self.clap, &self.n), mean(&self.chords, &self.n_chords))
+        let mean = |v: &[f64; 4], n: &[usize; 4]| -> [f64; 4] {
+            std::array::from_fn(|p| {
+                if n[p] > 0 {
+                    v[p] / n[p] as f64
+                } else {
+                    f64::NAN
+                }
+            })
+        };
+        (
+            mean(&self.kick, &self.n),
+            mean(&self.clap, &self.n),
+            mean(&self.chords, &self.n_chords),
+        )
     }
 }
 
@@ -97,7 +115,11 @@ pub struct Phase {
 /// Evidence (−1..1) that position `a` rather than `b` is the one.
 fn downbeat_evidence(kick: &[f64; 4], chords: &[f64; 4], a: usize, b: usize) -> f64 {
     let (ha, hb) = (chords[a], chords[b]);
-    let chord = if ha.is_finite() && hb.is_finite() && ha + hb > 1e-9 { (ha - hb) / (ha + hb) } else { 0.0 };
+    let chord = if ha.is_finite() && hb.is_finite() && ha + hb > 1e-9 {
+        (ha - hb) / (ha + hb)
+    } else {
+        0.0
+    };
     let k = ((kick[a] - kick[b]) / 6.0).clamp(-1.0, 1.0);
     0.7 * chord + 0.3 * k
 }
@@ -105,7 +127,13 @@ fn downbeat_evidence(kick: &[f64; 4], chords: &[f64; 4], a: usize, b: usize) -> 
 pub fn decide(profile: &Profile) -> Phase {
     let (kick, clap, chords) = profile.means();
     if profile.n.contains(&0) {
-        return Phase { shift: 0, confidence: 0.0, backbeat: None, contrast: 0.0, evidence: 0.0 };
+        return Phase {
+            shift: 0,
+            confidence: 0.0,
+            backbeat: None,
+            contrast: 0.0,
+            evidence: 0.0,
+        };
     }
     let even = clap[1].min(clap[3]) - clap[0].max(clap[2]);
     let odd = clap[0].min(clap[2]) - clap[1].max(clap[3]);
@@ -122,7 +150,10 @@ pub fn decide(profile: &Profile) -> Phase {
         if e >= 0.0 { (-1, e) } else { (1, -e) }
     } else {
         let e = downbeat_evidence(&kick, &chords, 0, 2);
-        let flip = chords[2].is_finite() && chords[0].is_finite() && chords[2] > 2.0 * chords[0] && kick[2] >= kick[0] - 1.0;
+        let flip = chords[2].is_finite()
+            && chords[0].is_finite()
+            && chords[2] > 2.0 * chords[0]
+            && kick[2] >= kick[0] - 1.0;
         if flip { (2, -e) } else { (0, e) }
     };
     let second = 0.5 + 0.5 * evidence.clamp(-1.0, 1.0).abs();
@@ -130,7 +161,13 @@ pub fn decide(profile: &Profile) -> Phase {
         Some(_) => (1.0 - (-contrast / 3.0).exp()) * second,
         None => 0.25 * second,
     };
-    Phase { shift, confidence: confidence as f32, backbeat, contrast: contrast as f32, evidence: evidence as f32 }
+    Phase {
+        shift,
+        confidence: confidence as f32,
+        backbeat,
+        contrast: contrast as f32,
+        evidence: evidence as f32,
+    }
 }
 
 #[cfg(test)]
@@ -138,7 +175,14 @@ mod tests {
     use super::*;
 
     fn profile(kick: [f64; 4], clap: [f64; 4], chords: [f64; 4]) -> Profile {
-        Profile { kick, clap, chords, n: [8; 4], n_chords: [8; 4] }.scaled()
+        Profile {
+            kick,
+            clap,
+            chords,
+            n: [8; 4],
+            n_chords: [8; 4],
+        }
+        .scaled()
     }
 
     impl Profile {
@@ -155,7 +199,11 @@ mod tests {
 
     #[test]
     fn backbeat_on_two_and_four_keeps_the_bar_line() {
-        let v = decide(&profile([-20.0; 4], [-45.0, -35.0, -45.0, -35.0], [0.2, 0.02, 0.1, 0.03]));
+        let v = decide(&profile(
+            [-20.0; 4],
+            [-45.0, -35.0, -45.0, -35.0],
+            [0.2, 0.02, 0.1, 0.03],
+        ));
         assert_eq!((v.shift, v.backbeat), (0, Some(true)));
         assert!(v.confidence > 0.5, "{v:?}");
     }
@@ -163,19 +211,35 @@ mod tests {
     #[test]
     fn backbeat_on_one_and_three_moves_it_to_where_the_chords_change() {
         // "Blessings", bars 21-34, as the analysis counts them
-        let v = decide(&profile([-19.0, -26.2, -23.7, -18.7], [-34.4, -46.2, -34.4, -41.1], [0.029, 0.032, 0.025, 0.061]));
+        let v = decide(&profile(
+            [-19.0, -26.2, -23.7, -18.7],
+            [-34.4, -46.2, -34.4, -41.1],
+            [0.029, 0.032, 0.025, 0.061],
+        ));
         assert_eq!((v.shift, v.backbeat), (-1, Some(false)));
-        let v = decide(&profile([-19.0, -18.7, -23.7, -26.2], [-34.4, -41.1, -34.4, -46.2], [0.029, 0.061, 0.025, 0.032]));
+        let v = decide(&profile(
+            [-19.0, -18.7, -23.7, -26.2],
+            [-34.4, -41.1, -34.4, -46.2],
+            [0.029, 0.061, 0.025, 0.032],
+        ));
         assert_eq!(v.shift, 1);
     }
 
     #[test]
     fn half_time_and_no_backbeat_are_not_corrected_by_a_beat() {
         // one snare per bar, on 3: a song counted in half time
-        let v = decide(&profile([-20.0, -40.0, -30.0, -40.0], [-50.0, -50.0, -30.0, -50.0], [0.2, 0.02, 0.05, 0.03]));
+        let v = decide(&profile(
+            [-20.0, -40.0, -30.0, -40.0],
+            [-50.0, -50.0, -30.0, -50.0],
+            [0.2, 0.02, 0.05, 0.03],
+        ));
         assert_eq!((v.shift, v.backbeat), (0, None));
         // one snare per bar on 4 ("Sprinter"): unclear, left alone
-        let v = decide(&profile([-53.9, -87.3, -79.2, -39.6], [-46.5, -67.6, -50.9, -33.8], [0.151, 0.022, 0.13, 0.084]));
+        let v = decide(&profile(
+            [-53.9, -87.3, -79.2, -39.6],
+            [-46.5, -67.6, -50.9, -33.8],
+            [0.151, 0.022, 0.13, 0.084],
+        ));
         assert_eq!(v.shift, 0);
         assert!(v.confidence < 0.3);
     }
@@ -184,8 +248,24 @@ mod tests {
     fn the_bar_line_moves_by_two_only_on_clear_chords_and_kick() {
         let clap = [-45.0, -35.0, -45.0, -35.0];
         // chords change on 1 and 3 alike: stay
-        assert_eq!(decide(&profile([-19.0, -19.0, -19.0, -25.5], clap, [0.140, 0.004, 0.164, 0.035])).shift, 0);
+        assert_eq!(
+            decide(&profile(
+                [-19.0, -19.0, -19.0, -25.5],
+                clap,
+                [0.140, 0.004, 0.164, 0.035]
+            ))
+            .shift,
+            0
+        );
         // chords change on 3 only, the kick there as strong: move by 2
-        assert_eq!(decide(&profile([-20.0, -30.0, -20.0, -30.0], clap, [0.03, 0.01, 0.2, 0.01])).shift, 2);
+        assert_eq!(
+            decide(&profile(
+                [-20.0, -30.0, -20.0, -30.0],
+                clap,
+                [0.03, 0.01, 0.2, 0.01]
+            ))
+            .shift,
+            2
+        );
     }
 }

@@ -15,9 +15,18 @@ pub struct Talk {
 impl Talk {
     /// Places a line so that it ends at `must_end_by` (output samples). `None` when it would have
     /// to start before `not_before`: then it is too long for its slot.
-    pub fn ending_at(audio: Vec<[f32; 2]>, must_end_by: u64, not_before: u64, duck_db: f32) -> Option<Self> {
+    pub fn ending_at(
+        audio: Vec<[f32; 2]>,
+        must_end_by: u64,
+        not_before: u64,
+        duck_db: f32,
+    ) -> Option<Self> {
         let from = must_end_by.checked_sub(audio.len() as u64)?;
-        (from >= not_before).then_some(Self { audio, from, duck_db })
+        (from >= not_before).then_some(Self {
+            audio,
+            from,
+            duck_db,
+        })
     }
 
     pub fn end(&self) -> u64 {
@@ -36,7 +45,10 @@ impl Talk {
     }
 
     pub fn voice_at(&self, at: u64) -> [f32; 2] {
-        at.checked_sub(self.from).and_then(|i| self.audio.get(i as usize)).copied().unwrap_or([0.0; 2])
+        at.checked_sub(self.from)
+            .and_then(|i| self.audio.get(i as usize))
+            .copied()
+            .unwrap_or([0.0; 2])
     }
 }
 
@@ -54,6 +66,8 @@ mod tests {
         assert!((t.music_gain(8 * 44_100, rate) - 0.501).abs() < 1e-3);
         assert!((t.music_gain(11 * 44_100, rate) - 1.0).abs() < 1e-6);
         // Too long for its slot.
-        assert!(Talk::ending_at(vec![[0.0; 2]; 44_100 * 6], 10 * 44_100, 5 * 44_100, -6.0).is_none());
+        assert!(
+            Talk::ending_at(vec![[0.0; 2]; 44_100 * 6], 10 * 44_100, 5 * 44_100, -6.0).is_none()
+        );
     }
 }

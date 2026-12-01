@@ -56,15 +56,25 @@ pub fn grid(
     let down = g.downbeats();
     let idx = &g.beat_idx;
     let Some(&anchor) = down.get(bar) else {
-        anyhow::bail!("{}: bar {bar} does not exist ({} bars)", src.id(), down.len());
+        anyhow::bail!(
+            "{}: bar {bar} does not exist ({} bars)",
+            src.id(),
+            down.len()
+        );
     };
     let k0 = idx[anchor] + i64::from(beat_shift);
-    let around = || -> Vec<usize> { (0..idx.len()).filter(|&i| (idx[i] - k0).abs() <= span_bars * 4).collect() };
+    let around = || -> Vec<usize> {
+        (0..idx.len())
+            .filter(|&i| (idx[i] - k0).abs() <= span_bars * 4)
+            .collect()
+    };
     let window = match fit_bars {
         Some([f0, f1]) if f0 < down.len() => {
             let lo = idx[down[f0]];
             let hi = idx[down[f1.min(down.len() - 1)]];
-            let sel: Vec<usize> = (0..idx.len()).filter(|&i| idx[i] >= lo && idx[i] <= hi).collect();
+            let sel: Vec<usize> = (0..idx.len())
+                .filter(|&i| idx[i] >= lo && idx[i] <= hi)
+                .collect();
             (sel.len() >= 8).then_some(sel)
         }
         _ => None,
@@ -79,13 +89,27 @@ pub fn grid(
     let (mut t_beat, mut t0) = (0.0, 0.0);
     for _ in 0..3 {
         (t_beat, t0) = polyfit1(&k, &b);
-        let ok: Vec<bool> = k.iter().zip(&b).map(|(x, y)| (y - (t_beat * x + t0)).abs() < 0.03).collect();
+        let ok: Vec<bool> = k
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (y - (t_beat * x + t0)).abs() < 0.03)
+            .collect();
         let n_ok = ok.iter().filter(|&&v| v).count();
         if n_ok == ok.len() || n_ok < 8 {
             break;
         }
-        b = b.iter().zip(&ok).filter(|(_, o)| **o).map(|(v, _)| *v).collect();
-        k = k.iter().zip(&ok).filter(|(_, o)| **o).map(|(v, _)| *v).collect();
+        b = b
+            .iter()
+            .zip(&ok)
+            .filter(|(_, o)| **o)
+            .map(|(v, _)| *v)
+            .collect();
+        k = k
+            .iter()
+            .zip(&ok)
+            .filter(|(_, o)| **o)
+            .map(|(v, _)| *v)
+            .collect();
     }
     let n = src.len() as f64;
     let (lo, hi, ks): (usize, usize, Vec<i64>) = if fit_bars.is_some() {
@@ -93,7 +117,11 @@ pub fn grid(
         let bmax = b.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let kmin = k.iter().copied().fold(f64::INFINITY, f64::min) as i64;
         let kmax = k.iter().copied().fold(f64::NEG_INFINITY, f64::max) as i64;
-        (((bmin - 0.1).max(0.0) * SR) as usize, ((bmax + 0.5) * SR).min(n) as usize, (kmin..=kmax).collect())
+        (
+            ((bmin - 0.1).max(0.0) * SR) as usize,
+            ((bmax + 0.5) * SR).min(n) as usize,
+            (kmin..=kmax).collect(),
+        )
     } else {
         let s = (span_bars * 4) as f64;
         (
@@ -131,7 +159,14 @@ pub fn grid(
         }
     }
     if !(t0.is_finite() && t_beat.is_finite() && t_beat > 0.0) {
-        anyhow::bail!("{}: no usable grid around bar {bar} (beat period {t_beat})", src.id());
+        anyhow::bail!(
+            "{}: no usable grid around bar {bar} (beat period {t_beat})",
+            src.id()
+        );
     }
-    Ok(Grid { t: t0 + bd, beat: t_beat, shift: bd })
+    Ok(Grid {
+        t: t0 + bd,
+        beat: t_beat,
+        shift: bd,
+    })
 }

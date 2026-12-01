@@ -39,7 +39,11 @@ mod tests {
         // 130 BPM: a bar lasts 1.846 s
         assert_eq!(bars_for(6.0, 1.846), 4.0);
         assert_eq!(bars_for(7.5, 1.846), 6.0);
-        let slot = TtsBars { from_u: -4.0, post_u: 0.0, over: String::new() };
+        let slot = TtsBars {
+            from_u: -4.0,
+            post_u: 0.0,
+            over: String::new(),
+        };
         assert!((slot.max_seconds(1.846) - 7.084).abs() < 1e-3);
     }
 }

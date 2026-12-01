@@ -11,11 +11,21 @@ use sone_sim::generate::{Options, generate};
 
 fn arg(name: &str, default: &str) -> String {
     let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| default.into())
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_else(|| default.into())
 }
 
 fn main() -> Result<()> {
-    let opt = Options { data: arg("--data", "data").into(), out: arg("--out", "data/sim").into(), seed: arg("--seed", "1").parse()?, windows: arg("--windows", "4").parse()?, broken: arg("--broken", "3").parse()? };
+    let opt = Options {
+        data: arg("--data", "data").into(),
+        out: arg("--out", "data/sim").into(),
+        seed: arg("--seed", "1").parse()?,
+        windows: arg("--windows", "4").parse()?,
+        broken: arg("--broken", "3").parse()?,
+    };
     let stats = generate(&opt)?;
     println!("{}", serde_json::to_string_pretty(&stats)?);
     Ok(())

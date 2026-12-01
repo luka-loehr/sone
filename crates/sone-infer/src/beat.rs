@@ -13,7 +13,12 @@ use crate::layers::{Attention, FeedForward, Linear, Scratch};
 use crate::ops::{EPS, linear_into, rms_norm_rows, sigmoid, softmax};
 use crate::st::WeightFile;
 
-pub const RECIPE_ORDER: [Recipe; RECIPES] = [Recipe::VoiceOverBeat, Recipe::Sneak, Recipe::OutroUnderIntro, Recipe::Gap];
+pub const RECIPE_ORDER: [Recipe; RECIPES] = [
+    Recipe::VoiceOverBeat,
+    Recipe::Sneak,
+    Recipe::OutroUnderIntro,
+    Recipe::Gap,
+];
 
 pub fn recipe_index(r: Recipe) -> usize {
     RECIPE_ORDER.iter().position(|&x| x == r).expect("listed")
@@ -26,8 +31,14 @@ struct Input {
 }
 
 enum Heads {
-    Cortex { recipe: Linear, bars: Linear, lanes: Linear },
-    Cingulate { head: Linear },
+    Cortex {
+        recipe: Linear,
+        bars: Linear,
+        lanes: Linear,
+    },
+    Cingulate {
+        head: Linear,
+    },
 }
 
 pub struct BeatNet {
@@ -95,10 +106,20 @@ pub fn pack(c: &BeatConfig, ex: &Example, a: &mut Vec<f32>, b: &mut Vec<f32>) ->
             b[i * c.features + j] = v;
         }
     }
-    let mut g = vec![ex.tempo_a, ex.tempo_b, ex.beat_ratio, f32::from(ex.key_distance)];
+    let mut g = vec![
+        ex.tempo_a,
+        ex.tempo_b,
+        ex.beat_ratio,
+        f32::from(ex.key_distance),
+    ];
     if with_lanes {
         let m = &ex.measures;
-        g.extend([m.beat_offset_ms, m.stretch_pct, m.vocal_leak_db, m.tuning_diff_cents]);
+        g.extend([
+            m.beat_offset_ms,
+            m.stretch_pct,
+            m.vocal_leak_db,
+            m.tuning_diff_cents,
+        ]);
     }
     g
 }
@@ -109,7 +130,8 @@ impl BeatNet {
         let config: BeatConfig = file.config(&kind)?;
         ensure!(
             ((kind == "cortex" || kind == "plan") && config.kind == BeatKind::Cortex)
-                || ((kind == "cingulate" || kind == "critic") && config.kind == BeatKind::Cingulate),
+                || ((kind == "cingulate" || kind == "critic")
+                    && config.kind == BeatKind::Cingulate),
             "weights: model {kind} does not match its config"
         );
         let d = config.dim;
@@ -141,10 +163,23 @@ impl BeatNet {
                 bars: Linear::load(t, "head_bars", 2, d)?,
                 lanes: Linear::load(t, "head_lanes", config.lanes, d)?,
             },
-            BeatKind::Cingulate => Heads::Cingulate { head: Linear::load(t, "head", 1 + config.issues(), d)? },
+            BeatKind::Cingulate => Heads::Cingulate {
+                head: Linear::load(t, "head", 1 + config.issues(), d)?,
+            },
         };
         file.finish()?;
-        Ok(Self { config, file, a, b, g, pos_a, pos_b, layers, norm, heads })
+        Ok(Self {
+            config,
+            file,
+            a,
+            b,
+            g,
+            pos_a,
+            pos_b,
+            layers,
+            norm,
+            heads,
+        })
     }
 
     /// Final token states `(tokens, dim)` for raw inputs (see [`pack`]).
@@ -155,10 +190,19 @@ impl BeatNet {
         let BeatWorkspace { x, s, .. } = ws;
         x.clear();
         x.resize(n * d, 0.0);
-        let mut embed = |inp: &Input, raw: &[f32], rows: usize, at: usize, pos: Option<&[f32]>, s: &mut Scratch| {
+        let mut embed = |inp: &Input,
+                         raw: &[f32],
+                         rows: usize,
+                         at: usize,
+                         pos: Option<&[f32]>,
+                         s: &mut Scratch| {
             let f = inp.mean.len();
             s.rows.clear();
-            s.rows.extend(raw.iter().enumerate().map(|(i, &v)| (v - inp.mean[i % f]) / inp.std[i % f]));
+            s.rows.extend(
+                raw.iter()
+                    .enumerate()
+                    .map(|(i, &v)| (v - inp.mean[i % f]) / inp.std[i % f]),
+            );
             let w = inp.embed.w.load(&self.file, &mut s.w1).to_vec();
             linear_into(&s.rows, rows, f, &w, d, Some(&inp.embed.b), &mut s.inner);
             let dst = &mut x[at * d..(at + rows) * d];
@@ -189,12 +233,17 @@ impl BeatNet {
         let s = &mut ws.s;
         let mut out = Vec::new();
         let mut tmp = Vec::new();
-        let head = |l: &Linear, rows: &[f32], n_rows: usize, s: &mut Scratch, tmp: &mut Vec<f32>| {
-            let w = l.w.load(&self.file, &mut s.w1).to_vec();
-            linear_into(rows, n_rows, d, &w, l.n_out(), Some(&l.b), tmp);
-        };
+        let head =
+            |l: &Linear, rows: &[f32], n_rows: usize, s: &mut Scratch, tmp: &mut Vec<f32>| {
+                let w = l.w.load(&self.file, &mut s.w1).to_vec();
+                linear_into(rows, n_rows, d, &w, l.n_out(), Some(&l.b), tmp);
+            };
         match &self.heads {
-            Heads::Cortex { recipe, bars, lanes } => {
+            Heads::Cortex {
+                recipe,
+                bars,
+                lanes,
+            } => {
                 head(recipe, &x[..d], 1, s, &mut tmp);
                 out.extend_from_slice(&tmp);
                 head(bars, &x[..d], 1, s, &mut tmp);
@@ -219,18 +268,37 @@ impl BeatNet {
         ws.b = b;
         let mut probs = [raw[0], raw[1], raw[2], raw[3]];
         softmax(&mut probs);
-        let best = (0..RECIPES).max_by(|&i, &j| probs[i].total_cmp(&probs[j])).unwrap_or(0);
+        let best = (0..RECIPES)
+            .max_by(|&i, &j| probs[i].total_cmp(&probs[j]))
+            .unwrap_or(0);
         let lanes = raw[6..].as_chunks::<8>().0.to_vec();
-        CortexOutput { recipe_probs: probs, recipe: RECIPE_ORDER[best], start_bars: raw[4], swap_bars: raw[5], lanes }
+        CortexOutput {
+            recipe_probs: probs,
+            recipe: RECIPE_ORDER[best],
+            start_bars: raw[4],
+            swap_bars: raw[5],
+            lanes,
+        }
     }
 
     pub fn cingulate(&self, ws: &mut BeatWorkspace, ex: &Example) -> CingulateOutput {
-        assert_eq!(self.config.kind, BeatKind::Cingulate, "not a cingulate monitor");
+        assert_eq!(
+            self.config.kind,
+            BeatKind::Cingulate,
+            "not a cingulate monitor"
+        );
         let (mut a, mut b) = (std::mem::take(&mut ws.a), std::mem::take(&mut ws.b));
         let g = pack(&self.config, ex, &mut a, &mut b);
         let raw = self.forward_raw(ws, &a, &b, &g);
         ws.a = a;
         ws.b = b;
-        CingulateOutput { good: sigmoid(raw[0]), issues: Issue::ALL.iter().zip(&raw[1..]).map(|(&i, &v)| (i, sigmoid(v))).collect() }
+        CingulateOutput {
+            good: sigmoid(raw[0]),
+            issues: Issue::ALL
+                .iter()
+                .zip(&raw[1..])
+                .map(|(&i, &v)| (i, sigmoid(v)))
+                .collect(),
+        }
     }
 }

@@ -10,9 +10,30 @@ pub type BeatFeatures = Vec<f32>;
 
 /// Names of the per-beat features, in order.
 pub const FEATURES: [&str; 24] = [
-    "vocals_db", "drums_db", "kick_db", "hats_db", "bass_db", "other_db", "mix_db", "sung",
-    "line_end", "beat_in_bar", "bar_in_phrase8", "novelty",
-    "chroma_c", "chroma_cs", "chroma_d", "chroma_ds", "chroma_e", "chroma_f", "chroma_fs", "chroma_g", "chroma_gs", "chroma_a", "chroma_as", "chroma_b",
+    "vocals_db",
+    "drums_db",
+    "kick_db",
+    "hats_db",
+    "bass_db",
+    "other_db",
+    "mix_db",
+    "sung",
+    "line_end",
+    "beat_in_bar",
+    "bar_in_phrase8",
+    "novelty",
+    "chroma_c",
+    "chroma_cs",
+    "chroma_d",
+    "chroma_ds",
+    "chroma_e",
+    "chroma_f",
+    "chroma_fs",
+    "chroma_g",
+    "chroma_gs",
+    "chroma_a",
+    "chroma_as",
+    "chroma_b",
 ];
 
 /// Per beat of the ruler, the gain of each stem of both decks after its fader

@@ -26,7 +26,9 @@ pub fn table_from_analysis(a: &TrackAnalysis, key: Option<KeyInfo<'_>>) -> BeatT
     }
     let sung_at = |i: usize| -> bool {
         let bar = bar_of[i];
-        bar != usize::MAX && bar < a.bars.len() && a.bars[bar].sung[usize::from(beat_in_bar[i]).min(3)] == 1
+        bar != usize::MAX
+            && bar < a.bars.len()
+            && a.bars[bar].sung[usize::from(beat_in_bar[i]).min(3)] == 1
     };
     let mut features = Vec::with_capacity(n);
     let mut v16 = Vec::with_capacity(n);
@@ -78,7 +80,9 @@ pub fn table_from_analysis(a: &TrackAnalysis, key: Option<KeyInfo<'_>>) -> BeatT
         }
         features.push(f);
     }
-    let (key_name, camelot, camelot_alt, tuning) = key.map_or(("", "", "", 0.0), |k| (k.key, k.camelot, k.camelot_alt, k.tuning_cents));
+    let (key_name, camelot, camelot_alt, tuning) = key.map_or(("", "", "", 0.0), |k| {
+        (k.key, k.camelot, k.camelot_alt, k.tuning_cents)
+    });
     BeatTable {
         id: a.id.clone(),
         duration: a.duration,
@@ -90,7 +94,11 @@ pub fn table_from_analysis(a: &TrackAnalysis, key: Option<KeyInfo<'_>>) -> BeatT
         phase_confidence: {
             let total: u32 = a.downbeat_votes.iter().sum();
             let top = a.downbeat_votes.iter().copied().max().unwrap_or(0);
-            if total == 0 { 0.0 } else { top as f32 / total as f32 }
+            if total == 0 {
+                0.0
+            } else {
+                top as f32 / total as f32
+            }
         },
         bars: down[..down.len().saturating_sub(1)].to_vec(),
         phrase8: a.phrase8,
@@ -107,13 +115,19 @@ pub fn table_from_analysis(a: &TrackAnalysis, key: Option<KeyInfo<'_>>) -> BeatT
 }
 
 /// All songs of a directory of struct files, with the keys of `keys.json` next to it if present.
-pub fn load_dir(struct_dir: &std::path::Path, keys_json: Option<&std::path::Path>) -> anyhow::Result<Vec<BeatTable>> {
+pub fn load_dir(
+    struct_dir: &std::path::Path,
+    keys_json: Option<&std::path::Path>,
+) -> anyhow::Result<Vec<BeatTable>> {
     let keys: serde_json::Value = match keys_json {
         Some(p) if p.exists() => serde_json::from_str(&std::fs::read_to_string(p)?)?,
         _ => serde_json::Value::Null,
     };
     let mut out = Vec::new();
-    let mut paths: Vec<_> = std::fs::read_dir(struct_dir)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    let mut paths: Vec<_> = std::fs::read_dir(struct_dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
     paths.sort();
     for p in paths {
         let a = TrackAnalysis::load(&p)?;
@@ -122,11 +136,28 @@ pub fn load_dir(struct_dir: &std::path::Path, keys_json: Option<&std::path::Path
             key: k.get("key").and_then(|v| v.as_str()).unwrap_or(""),
             camelot: k.get("camelot").and_then(|v| v.as_str()).unwrap_or(""),
             camelot_alt: {
-                let best = k.get("score").and_then(serde_json::Value::as_f64).unwrap_or(1.0);
-                let second = k.get("second").and_then(|s| s.get(2)).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                if best - second < 0.08 { k.get("second").and_then(|s| s.get(1)).and_then(|v| v.as_str()).unwrap_or("") } else { "" }
+                let best = k
+                    .get("score")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(1.0);
+                let second = k
+                    .get("second")
+                    .and_then(|s| s.get(2))
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                if best - second < 0.08 {
+                    k.get("second")
+                        .and_then(|s| s.get(1))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                } else {
+                    ""
+                }
             },
-            tuning_cents: k.get("tuning_cents").and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32,
+            tuning_cents: k
+                .get("tuning_cents")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0) as f32,
         });
         out.push(table_from_analysis(&a, info));
     }

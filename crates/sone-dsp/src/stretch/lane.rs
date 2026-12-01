@@ -103,7 +103,16 @@ pub(super) struct Lane {
 
 impl Lane {
     pub(super) fn new(prm: &'static LaneParams) -> Self {
-        Lane { q: 0, plan: Plan::None, xfade: None, prm, stats: LaneStats { min_rho: 1.0, ..Default::default() } }
+        Lane {
+            q: 0,
+            plan: Plan::None,
+            xfade: None,
+            prm,
+            stats: LaneStats {
+                min_rho: 1.0,
+                ..Default::default()
+            },
+        }
     }
 
     pub(super) fn in_crossfade(&self) -> bool {
@@ -122,7 +131,12 @@ impl Lane {
             if let Plan::Splice(s) = self.plan
                 && self.q >= s.at
             {
-                self.xfade = Some(Xfade { old: self.q, done: 0, len: s.xf, rho: s.rho });
+                self.xfade = Some(Xfade {
+                    old: self.q,
+                    done: 0,
+                    len: s.xf,
+                    rho: s.rho,
+                });
                 self.q += s.jump;
                 self.plan = Plan::None;
                 if s.xf == XF_FINE && self.prm.fine {
@@ -137,13 +151,21 @@ impl Lane {
         let y = if let Some(xf) = self.xfade {
             // Raised-cosine crossfade, normalised for the correlation of the two sides:
             // amplitude-complementary when they match, power-complementary when not.
-            let w = 0.5 - 0.5 * (std::f64::consts::PI * (xf.done as f64 + 0.5) / xf.len as f64).cos();
+            let w =
+                0.5 - 0.5 * (std::f64::consts::PI * (xf.done as f64 + 0.5) / xf.len as f64).cos();
             let rho = xf.rho.clamp(0.0, 1.0);
             let norm = 1.0 / ((1.0 - w).powi(2) + w * w + 2.0 * rho * w * (1.0 - w)).sqrt();
             let (ga, gb) = ((1.0 - w) * norm, w * norm);
             let a = ctx.at(xf.old + xf.done);
             let b = ctx.at(self.q);
-            self.xfade = if xf.done + 1 < xf.len { Some(Xfade { done: xf.done + 1, ..xf }) } else { None };
+            self.xfade = if xf.done + 1 < xf.len {
+                Some(Xfade {
+                    done: xf.done + 1,
+                    ..xf
+                })
+            } else {
+                None
+            };
             [
                 (ga * f64::from(a[0]) + gb * f64::from(b[0])) as f32,
                 (ga * f64::from(a[1]) + gb * f64::from(b[1])) as f32,
@@ -192,7 +214,11 @@ impl Lane {
             return self.plan_open(ctx, f0, seen);
         };
         let t = o.pos;
-        let tol = if o.strong { self.prm.tol_strong } else { self.prm.tol_weak };
+        let tol = if o.strong {
+            self.prm.tol_strong
+        } else {
+            self.prm.tol_weak
+        };
         let need = -self.error_at(ctx, t);
         if need.abs() <= tol as f64 {
             return Plan::Wait(t + POST);
@@ -209,7 +235,9 @@ impl Lane {
                 (self.prm.jmax - 2 * tol, self.prm.jmax)
             };
             for relaxed in [false, true] {
-                if let Some(s) = self.coarse_splice(ctx, f0, t - PRE, lo, hi, need, relaxed, 0.5 / tol as f64) {
+                if let Some(s) =
+                    self.coarse_splice(ctx, f0, t - PRE, lo, hi, need, relaxed, 0.5 / tol as f64)
+                {
                     self.stats.relaxed += usize::from(relaxed);
                     return Plan::Splice(s);
                 }
@@ -222,15 +250,23 @@ impl Lane {
         let coarse_end = t - PRE - XF_FINE - FINE_MAX;
         let coarse = if need.abs() > FINE_ONLY {
             let reach = FINE_ONLY.max(need.abs() / 2).min(self.prm.span);
-            let (lo, hi) = ((need - reach).max(-self.prm.jmax), (need + reach).min(self.prm.jmax));
+            let (lo, hi) = (
+                (need - reach).max(-self.prm.jmax),
+                (need + reach).min(self.prm.jmax),
+            );
             let weight = 0.3 / self.prm.span as f64;
             [false, true].into_iter().find_map(|relaxed| {
-                self.coarse_splice(ctx, f0, coarse_end, lo, hi, need, relaxed, weight).map(|s| (s, relaxed))
+                self.coarse_splice(ctx, f0, coarse_end, lo, hi, need, relaxed, weight)
+                    .map(|s| (s, relaxed))
             })
         } else {
             None
         };
-        let fine = if need.abs() <= FINE_MAX { self.fine_splice(ctx, f0, t, need, tol) } else { None };
+        let fine = if need.abs() <= FINE_MAX {
+            self.fine_splice(ctx, f0, t, need, tol)
+        } else {
+            None
+        };
         match (coarse, fine) {
             (Some((c, relaxed)), f) if c.rho >= 0.9 || f.is_none() => {
                 self.stats.relaxed += usize::from(relaxed);
@@ -262,7 +298,16 @@ impl Lane {
         let reach = ((prm.soft / 2.0) as i64).max(prm.span);
         let (lo, hi) = ((need - reach).max(-prm.jmax), (need + reach).min(prm.jmax));
         for relaxed in [false, true] {
-            if let Some(s) = self.coarse_splice(ctx, f0, end, lo, hi, need, relaxed, 0.3 / reach.max(1) as f64) {
+            if let Some(s) = self.coarse_splice(
+                ctx,
+                f0,
+                end,
+                lo,
+                hi,
+                need,
+                relaxed,
+                0.3 / reach.max(1) as f64,
+            ) {
                 self.stats.relaxed += usize::from(relaxed);
                 return Plan::Splice(s);
             }
@@ -348,13 +393,19 @@ impl Lane {
                 let j = jd * dec;
                 if j != 0 && j >= jlo {
                     for &(g0, g1) in &gaps {
-                        let Some((lo, hi)) = self.start_range(g0, g1, j, xf) else { continue };
+                        let Some((lo, hi)) = self.start_range(g0, g1, j, xf) else {
+                            continue;
+                        };
                         let (klo, khi) = (lo.div_euclid(dec) + 1 - d0, hi.div_euclid(dec) - d0);
                         if khi < klo {
                             continue;
                         }
                         let span = (khi - klo) as usize + xd;
-                        let (mut pp, mut ea, mut eb) = (vec![0.0; span + 1], vec![0.0; span + 1], vec![0.0; span + 1]);
+                        let (mut pp, mut ea, mut eb) = (
+                            vec![0.0; span + 1],
+                            vec![0.0; span + 1],
+                            vec![0.0; span + 1],
+                        );
                         for k in 0..span {
                             let a = m[klo as usize + k];
                             let b = m[(klo + jd) as usize + k];
@@ -364,7 +415,12 @@ impl Lane {
                         }
                         let mut k = 0;
                         while k + xd <= span {
-                            let rho = corr(pp[k + xd] - pp[k], ea[k + xd] - ea[k], eb[k + xd] - eb[k], xd as f64);
+                            let rho = corr(
+                                pp[k + xd] - pp[k],
+                                ea[k + xd] - ea[k],
+                                eb[k + xd] - eb[k],
+                                xd as f64,
+                            );
                             let score = rho - penalty(j);
                             if top.len() < 4 || score > top[top.len() - 1].0 {
                                 top.push((score, (klo + d0 + k as i64) * dec, j));
@@ -382,8 +438,12 @@ impl Lane {
                     if j == 0 || j < jlo || j > jhi {
                         continue;
                     }
-                    let Some(&(g0, g1)) = gaps.iter().find(|g| g.0 <= s0 && s0 < g.1) else { continue };
-                    let Some((lo, hi)) = self.start_range(g0, g1, j, xf) else { continue };
+                    let Some(&(g0, g1)) = gaps.iter().find(|g| g.0 <= s0 && s0 < g.1) else {
+                        continue;
+                    };
+                    let Some((lo, hi)) = self.start_range(g0, g1, j, xf) else {
+                        continue;
+                    };
                     let (lo, hi) = ((s0 - 32).max(lo), (s0 + 32).min(hi));
                     if hi >= lo {
                         cands.push((lo, hi, j));
@@ -407,7 +467,15 @@ impl Lane {
             let (s, rho) = best_position(ctx, lo, hi, j, xf, 4);
             let score = rho - penalty(j);
             if best.as_ref().is_none_or(|(b, _)| score > *b) {
-                best = Some((score, Splice { at: s, jump: j, xf, rho }));
+                best = Some((
+                    score,
+                    Splice {
+                        at: s,
+                        jump: j,
+                        xf,
+                        rho,
+                    },
+                ));
             }
         }
         best.map(|(_, s)| s)
@@ -419,7 +487,10 @@ impl Lane {
         let mut best: Option<(f64, Splice)> = None;
         for relaxed in [false, true] {
             // Whatever the splice repeats must lie outside earlier zones.
-            let floor = self.gaps(ctx, f0.max(self.q) - FINE_MAX - XF_FINE, t - PRE, relaxed).last().map_or(t, |g| g.0);
+            let floor = self
+                .gaps(ctx, f0.max(self.q) - FINE_MAX - XF_FINE, t - PRE, relaxed)
+                .last()
+                .map_or(t, |g| g.0);
             for j in (need - tol)..=(need + tol) {
                 if j == 0 || j.abs() > FINE_MAX {
                     continue;
@@ -433,7 +504,15 @@ impl Lane {
                 // Among equal matches the jump closest to the exact shift.
                 let score = rho - 0.5 * (j - need).abs() as f64 / tol.max(1) as f64;
                 if best.as_ref().is_none_or(|b| score > b.0) {
-                    best = Some((score, Splice { at: s, jump: j, xf: XF_FINE, rho }));
+                    best = Some((
+                        score,
+                        Splice {
+                            at: s,
+                            jump: j,
+                            xf: XF_FINE,
+                            rho,
+                        },
+                    ));
                 }
             }
             if let Some((_, s)) = best {
@@ -455,7 +534,12 @@ fn best_position(ctx: &Ctx, s_lo: i64, s_hi: i64, j: i64, xf: i64, step: i64) ->
     for k in 0..span {
         let a = ctx.at(s_lo + k as i64);
         let b = ctx.at(s_lo + k as i64 + j);
-        let (a0, a1, b0, b1) = (f64::from(a[0]), f64::from(a[1]), f64::from(b[0]), f64::from(b[1]));
+        let (a0, a1, b0, b1) = (
+            f64::from(a[0]),
+            f64::from(a[1]),
+            f64::from(b[0]),
+            f64::from(b[1]),
+        );
         pp[k + 1] = pp[k] + a0 * b0 + a1 * b1;
         ea[k + 1] = ea[k] + a0 * a0 + a1 * a1;
         eb[k + 1] = eb[k] + b0 * b0 + b1 * b1;
@@ -464,7 +548,12 @@ fn best_position(ctx: &Ctx, s_lo: i64, s_hi: i64, j: i64, xf: i64, step: i64) ->
     let mut s = s_lo;
     while s <= s_hi {
         let k = (s - s_lo) as usize;
-        let rho = corr(pp[k + xfu] - pp[k], ea[k + xfu] - ea[k], eb[k + xfu] - eb[k], xf as f64);
+        let rho = corr(
+            pp[k + xfu] - pp[k],
+            ea[k + xfu] - ea[k],
+            eb[k + xfu] - eb[k],
+            xf as f64,
+        );
         if rho > best.1 {
             best = (s, rho);
         }
@@ -475,5 +564,9 @@ fn best_position(ctx: &Ctx, s_lo: i64, s_hi: i64, j: i64, xf: i64, step: i64) ->
 
 /// Normalised correlation; two silent windows match perfectly.
 fn corr(num: f64, ea: f64, eb: f64, len: f64) -> f64 {
-    if ea < 1e-10 * len && eb < 1e-10 * len { 1.0 } else { num / (ea * eb).sqrt().max(1e-30) }
+    if ea < 1e-10 * len && eb < 1e-10 * len {
+        1.0
+    } else {
+        num / (ea * eb).sqrt().max(1e-30)
+    }
 }

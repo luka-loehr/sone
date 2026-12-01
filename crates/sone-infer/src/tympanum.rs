@@ -63,7 +63,9 @@ pub struct TympanumOutput {
 
 impl TympanumOutput {
     pub fn key_name(&self) -> &'static str {
-        let best = (0..24).max_by(|&a, &b| self.key[a].total_cmp(&self.key[b])).unwrap_or(0);
+        let best = (0..24)
+            .max_by(|&a, &b| self.key[a].total_cmp(&self.key[b]))
+            .unwrap_or(0);
         crate::config::KEYS[best]
     }
 }
@@ -97,18 +99,35 @@ impl Tympanum {
                     b_hh: t.vec(&format!("{p}.b_hh"), &[3 * h])?,
                 })
             };
-            grus.push(GruLayer { fwd: dir("fwd")?, bwd: dir("bwd")?, input });
+            grus.push(GruLayer {
+                fwd: dir("fwd")?,
+                bwd: dir("bwd")?,
+                input,
+            });
         }
         let frame_head = Linear::load(t, "frame_head", TYMPANUM_FRAME_HEADS.len(), 2 * h)?;
         let key_head = Linear::load(t, "key_head", 24, 2 * h)?;
         let tuning_head = Linear::load(t, "tuning_head", 1, 2 * h)?;
         file.finish()?;
-        Ok(Self { config, file, in_scale, in_shift, proj, convs, grus, frame_head, key_head, tuning_head })
+        Ok(Self {
+            config,
+            file,
+            in_scale,
+            in_shift,
+            proj,
+            convs,
+            grus,
+            frame_head,
+            key_head,
+            tuning_head,
+        })
     }
 
     /// Log-mel of a mono signal (the network's input), `(frames, n_mels)`.
     pub fn logmel<'a>(&self, ws: &'a mut TympanumWorkspace, mono: &[f32]) -> &'a [f32] {
-        let mel = ws.mel.get_or_insert_with(|| LogMel::for_tympanum(&self.config));
+        let mel = ws
+            .mel
+            .get_or_insert_with(|| LogMel::for_tympanum(&self.config));
         mel.compute(mono, &mut ws.logmel);
         &ws.logmel
     }
@@ -128,9 +147,21 @@ impl Tympanum {
         let c = &self.config;
         let (mels, ch, hid) = (c.n_mels, c.channels, c.gru_hidden);
         let t_n = logmel.len() / mels;
-        let TympanumWorkspace { x, h, seq, gates, s, .. } = ws;
+        let TympanumWorkspace {
+            x,
+            h,
+            seq,
+            gates,
+            s,
+            ..
+        } = ws;
         s.rows.clear();
-        s.rows.extend(logmel.iter().enumerate().map(|(i, &v)| v * self.in_scale[i % mels] + self.in_shift[i % mels]));
+        s.rows.extend(
+            logmel
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| v * self.in_scale[i % mels] + self.in_shift[i % mels]),
+        );
         let w = self.proj.w.load(&self.file, &mut s.w1).to_vec();
         linear_into(&s.rows, t_n, mels, &w, ch, Some(&self.proj.b), x);
         gelu(x);
@@ -168,7 +199,15 @@ impl Tympanum {
         let feat = 2 * hid;
         let mut frame_logits = Vec::new();
         let fw = self.frame_head.w.load(&self.file, &mut s.w1).to_vec();
-        linear_into(x, t_n, feat, &fw, TYMPANUM_FRAME_HEADS.len(), Some(&self.frame_head.b), &mut frame_logits);
+        linear_into(
+            x,
+            t_n,
+            feat,
+            &fw,
+            TYMPANUM_FRAME_HEADS.len(),
+            Some(&self.frame_head.b),
+            &mut frame_logits,
+        );
         let mut pooled = vec![0.0f32; feat];
         for row in x.chunks_exact(feat).take(t_n) {
             for (p, v) in pooled.iter_mut().zip(row) {
@@ -181,7 +220,15 @@ impl Tympanum {
         linear_into(&pooled, 1, feat, &kw, 24, Some(&self.key_head.b), &mut key);
         let mut tuning = Vec::new();
         let tw = self.tuning_head.w.load(&self.file, &mut s.w1).to_vec();
-        linear_into(&pooled, 1, feat, &tw, 1, Some(&self.tuning_head.b), &mut tuning);
+        linear_into(
+            &pooled,
+            1,
+            feat,
+            &tw,
+            1,
+            Some(&self.tuning_head.b),
+            &mut tuning,
+        );
         (frame_logits, key, tuning[0])
     }
 
@@ -189,7 +236,12 @@ impl Tympanum {
         let (frames, mut key, tuning) = self.logits(ws, logmel);
         softmax(&mut key);
         TympanumOutput {
-            frames: frames.as_chunks::<5>().0.iter().map(|f| f.map(sigmoid)).collect(),
+            frames: frames
+                .as_chunks::<5>()
+                .0
+                .iter()
+                .map(|f| f.map(sigmoid))
+                .collect(),
             key: key.try_into().expect("24 keys"),
             tuning_cents: TUNING_RANGE * tuning.tanh(),
         }

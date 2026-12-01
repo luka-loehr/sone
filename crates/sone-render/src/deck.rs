@@ -84,7 +84,11 @@ pub struct Build<'a> {
 
 impl Default for Build<'_> {
     fn default() -> Self {
-        Build { only: None, raw: false, segments: true }
+        Build {
+            only: None,
+            raw: false,
+            segments: true,
+        }
     }
 }
 
@@ -102,8 +106,16 @@ pub fn build_deck(
     let bar = bpb * beat * SR;
     let n = span(u_from, u_to, bar);
     let u: Vec<f64> = (0..n).map(|i| u_from + i as f64 / bar).collect();
-    let default_seg = [Segment { u0: u_from, u1: None, src: u_from }];
-    let segments: &[Segment] = if how.segments && !deck.segments.is_empty() { &deck.segments } else { &default_seg };
+    let default_seg = [Segment {
+        u0: u_from,
+        u1: None,
+        src: u_from,
+    }];
+    let segments: &[Segment] = if how.segments && !deck.segments.is_empty() {
+        &deck.segments
+    } else {
+        &default_seg
+    };
     let mut total = vec![[0.0f32; 2]; n];
     let mut lanes = BTreeMap::new();
     let mut parts = BTreeMap::new();
@@ -122,7 +134,10 @@ pub fn build_deck(
         let default_lane = vec![[u_from, 1.0]];
         let pts = deck.lanes.get(&stem).unwrap_or(&default_lane);
         let g = lane(pts, &u, 6.0, deck.shape_of(stem)).expect("a stem's lane has no points");
-        for (kind, map) in [(SweepKind::Highpass, &deck.hpf), (SweepKind::Lowpass, &deck.lpf)] {
+        for (kind, map) in [
+            (SweepKind::Highpass, &deck.hpf),
+            (SweepKind::Lowpass, &deck.lpf),
+        ] {
             let Some(fp) = map.get(&stem) else { continue };
             if fp.is_empty() {
                 continue;
@@ -131,7 +146,11 @@ pub fn build_deck(
             let clip = |v: f64| v.clamp(0.0, n as f64) as usize;
             let mut a = clip((fp[0][0] - u_from) * bar);
             let mut b = clip((fp[fp.len() - 1][0] - u_from) * bar);
-            let flat = if kind == SweepKind::Highpass { 20.0 } else { 20000.0 };
+            let flat = if kind == SweepKind::Highpass {
+                20.0
+            } else {
+                20000.0
+            };
             if (fp[fp.len() - 1][1] - flat).abs() > 1.0 {
                 b = n;
             }
@@ -143,12 +162,21 @@ pub fn build_deck(
                 x[a..b].copy_from_slice(&y);
             }
         }
-        let dry: Vec<[f32; 2]> = x.iter().zip(&g).map(|(v, &gi)| [v[0] * gi, v[1] * gi]).collect();
+        let dry: Vec<[f32; 2]> = x
+            .iter()
+            .zip(&g)
+            .map(|(v, &gi)| [v[0] * gi, v[1] * gi])
+            .collect();
         for (t, v) in total.iter_mut().zip(&dry) {
             t[0] += v[0];
             t[1] += v[1];
         }
-        parts.insert(stem, dry.iter().map(|v| (v[0] + v[1]) / 2.0).collect::<Vec<f32>>());
+        parts.insert(
+            stem,
+            dry.iter()
+                .map(|v| (v[0] + v[1]) / 2.0)
+                .collect::<Vec<f32>>(),
+        );
         for fx in deck.sends.iter().filter(|fx| fx.stem == stem) {
             let s = lane(&fx.send, &u, 6.0, Shape::Lin).expect("a send has no points");
             // numpy: (x * send) * fader, all float32
@@ -157,7 +185,11 @@ pub fn build_deck(
                 .enumerate()
                 .map(|(i, v)| {
                     let f = [v[0] * s[i], v[1] * s[i]];
-                    if fx.post { [f[0] * g[i], f[1] * g[i]] } else { f }
+                    if fx.post {
+                        [f[0] * g[i], f[1] * g[i]]
+                    } else {
+                        f
+                    }
                 })
                 .collect();
             let level = fx.wet_level() as f32;
@@ -185,5 +217,10 @@ pub fn build_deck(
             }
         }
     }
-    DeckOut { total, u, lanes, parts }
+    DeckOut {
+        total,
+        u,
+        lanes,
+        parts,
+    }
 }

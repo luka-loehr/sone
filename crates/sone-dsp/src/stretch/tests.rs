@@ -2,7 +2,14 @@ use super::*;
 
 /// Clicks (decaying noise bursts) every `every` samples over a quiet tone.
 fn clicks(n: usize, every: usize) -> (Vec<[f32; 2]>, Vec<usize>) {
-    let mut x: Vec<[f32; 2]> = (0..n).map(|i| [0.05 * (i as f32 * 0.031).sin(), 0.05 * (i as f32 * 0.031).sin()]).collect();
+    let mut x: Vec<[f32; 2]> = (0..n)
+        .map(|i| {
+            [
+                0.05 * (i as f32 * 0.031).sin(),
+                0.05 * (i as f32 * 0.031).sin(),
+            ]
+        })
+        .collect();
     let mut at = Vec::new();
     let mut seed = 12345u32;
     let mut i = 3000;
@@ -26,7 +33,9 @@ fn find_attacks(y: &[[f32; 2]], near: &[f64]) -> Vec<f64> {
         .map(|&t| {
             let lo = (t as usize).saturating_sub(300);
             let hi = ((t as usize) + 300).min(y.len());
-            (lo..hi).find(|&i| y[i][0].abs() > 0.2).map_or(f64::NAN, |i| i as f64)
+            (lo..hi)
+                .find(|&i| y[i][0].abs() > 0.2)
+                .map_or(f64::NAN, |i| i as f64)
         })
         .collect()
 }
@@ -46,7 +55,11 @@ fn tone(freq: f64, n: usize) -> Vec<[f32; 2]> {
 fn length_is_exact() {
     let (x, _) = clicks(300_000, 20_000);
     for r in [0.96, 0.965, 0.985, 1.0001, 1.016, 1.035, 1.04] {
-        assert_eq!(stretch_with(&x, r, Method::Splice).0.len(), (300_000.0 * r).round() as usize, "{r}");
+        assert_eq!(
+            stretch_with(&x, r, Method::Splice).0.len(),
+            (300_000.0 * r).round() as usize,
+            "{r}"
+        );
     }
 }
 
@@ -60,7 +73,10 @@ fn clicks_land_at_position_times_ratio() {
         // The burst's first loud sample comes a few samples after its start in both.
         for ((w, g), t) in want.iter().zip(&got).zip(&at) {
             let lead = (*t..*t + 50).find(|&i| x[i][0].abs() > 0.2).unwrap() - *t;
-            assert!((w + lead as f64 - g).abs() <= 8.0, "ratio {r}: want {w}, got {g}, stats {st:?}");
+            assert!(
+                (w + lead as f64 - g).abs() <= 8.0,
+                "ratio {r}: want {w}, got {g}, stats {st:?}"
+            );
         }
         assert!(st.missed == 0, "{st:?}");
     }
@@ -77,7 +93,9 @@ fn attacks_are_copied_as_they_were() {
             let x0 = (t..t + 50).find(|&i| x[i][0].abs() > 0.2).unwrap();
             // The first 25 ms of every burst are the input's own samples (both bands in step,
             // up to float rounding of the band split).
-            let err = (0..1100).map(|k| (y[g + k][0] - x[x0 + k][0]).abs()).fold(0.0, f32::max);
+            let err = (0..1100)
+                .map(|k| (y[g + k][0] - x[x0 + k][0]).abs())
+                .fold(0.0, f32::max);
             assert!(err < 1e-5, "ratio {r}, burst at {t}: max error {err}");
         }
     }
@@ -98,21 +116,40 @@ fn streaming_follows_ratio_changes() {
         out.extend(s.process(chunk));
     }
     out.extend(s.flush());
-    let y: Vec<[f32; 2]> = out.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
+    let y: Vec<[f32; 2]> = out
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1]])
+        .collect();
     assert!(switched_at > 50_000);
     // Output before the switch ran at 1.02, the rest at 1.0.
     let in_before = switched_at as f64 / 1.02;
     let want_len = switched_at as f64 + (441_000.0 - in_before);
-    assert!((y.len() as f64 - want_len).abs() < 50.0, "{} vs {want_len}", y.len());
+    assert!(
+        (y.len() as f64 - want_len).abs() < 50.0,
+        "{} vs {want_len}",
+        y.len()
+    );
     // Every burst lands where the ratio in force put it (bursts near the switch may use the old plan).
-    let map = |t: f64| if t <= in_before { t * 1.02 } else { switched_at as f64 + (t - in_before) };
+    let map = |t: f64| {
+        if t <= in_before {
+            t * 1.02
+        } else {
+            switched_at as f64 + (t - in_before)
+        }
+    };
     let got = find_attacks(&y, &at.iter().map(|&t| map(t as f64)).collect::<Vec<_>>());
     for (&t, g) in at.iter().zip(&got) {
         if (t as f64 - in_before).abs() < 25_000.0 {
             continue;
         }
         let x0 = (t..t + 50).find(|&i| x[i][0].abs() > 0.2).unwrap() as f64;
-        assert!((map(x0) - g).abs() <= 10.0, "burst {t}: want {}, got {g}", map(x0));
+        assert!(
+            (map(x0) - g).abs() <= 10.0,
+            "burst {t}: want {}, got {g}",
+            map(x0)
+        );
     }
 }
 
@@ -128,7 +165,11 @@ fn level_range(y: &[[f32; 2]], freq: f64) -> (f32, f32) {
 /// Largest sample-to-sample step after the fade-in, relative to a pure tone's steepest one.
 fn roughness(y: &[[f32; 2]], freq: f64) -> f32 {
     let steep = 0.5 * std::f32::consts::TAU * freq as f32 / 44100.0;
-    y[22050..y.len() - 4000].windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max) / steep
+    y[22050..y.len() - 4000]
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).abs())
+        .fold(0.0, f32::max)
+        / steep
 }
 
 #[test]
@@ -137,7 +178,10 @@ fn held_tones_splice_seamlessly() {
         let x = tone(freq, 200_000);
         for r in [0.965, 1.035] {
             let (y, st) = stretch_with(&x, r, Method::Splice);
-            assert!(st.coarse > 0 && st.min_rho > 0.99, "{freq} Hz at {r}: {st:?}");
+            assert!(
+                st.coarse > 0 && st.min_rho > 0.99,
+                "{freq} Hz at {r}: {st:?}"
+            );
             let rough = roughness(&y, freq);
             assert!(rough < 1.03, "{freq} Hz at {r}: {rough} {st:?}");
         }
@@ -154,7 +198,10 @@ fn phase_vocoder_length_timing_and_tones() {
         let got = find_attacks(&y, &want);
         for ((w, g), t) in want.iter().zip(&got).zip(&at) {
             let lead = (*t..*t + 50).find(|&i| x[i][0].abs() > 0.2).unwrap() - *t;
-            assert!((w + lead as f64 - g).abs() <= 8.0, "ratio {r}: want {w}, got {g}, {st:?}");
+            assert!(
+                (w + lead as f64 - g).abs() <= 8.0,
+                "ratio {r}: want {w}, got {g}, {st:?}"
+            );
         }
         assert!(st.resets > 0, "{st:?}");
     }
@@ -163,7 +210,10 @@ fn phase_vocoder_length_timing_and_tones() {
         for r in [0.965, 1.035] {
             let (y, _) = stretch_with(&x, r, Method::PhaseVocoder);
             let (lo, hi) = level_range(&y[22050..y.len() - 8000], freq);
-            assert!(20.0 * (hi / lo).log10() < 0.5, "{freq} Hz at {r}: level {lo}..{hi}");
+            assert!(
+                20.0 * (hi / lo).log10() < 0.5,
+                "{freq} Hz at {r}: level {lo}..{hi}"
+            );
             let rough = roughness(&y, freq);
             assert!(rough < 1.03, "{freq} Hz at {r}: {rough}");
         }
@@ -181,9 +231,16 @@ fn phase_vocoder_streams_like_offline() {
     }
     out.extend(s.flush());
     let off = stretch_with(&x, 1.02, Method::PhaseVocoder).0;
-    assert!((out.len() as f64 / 2.0 - off.len() as f64).abs() <= 1.0, "{} vs {}", out.len() / 2, off.len());
+    assert!(
+        (out.len() as f64 / 2.0 - off.len() as f64).abs() <= 1.0,
+        "{} vs {}",
+        out.len() / 2,
+        off.len()
+    );
     let n = off.len().min(out.len() / 2);
-    let err = (0..n).map(|i| (out[2 * i] - off[i][0]).abs()).fold(0.0, f32::max);
+    let err = (0..n)
+        .map(|i| (out[2 * i] - off[i][0]).abs())
+        .fold(0.0, f32::max);
     assert!(err < 1e-5, "{err}");
 }
 
@@ -195,7 +252,10 @@ fn pv_tone_levels() {
         for r in [0.965, 1.0, 1.035] {
             let (y, _) = stretch_with(&x, r, Method::PhaseVocoder);
             let (lo, hi) = level_range(&y[22050..y.len() - 8000], freq);
-            eprintln!("{freq} Hz r {r}: rms {lo:.4}..{hi:.4} ({:.2} dB)", 20.0 * (hi / lo).log10());
+            eprintln!(
+                "{freq} Hz r {r}: rms {lo:.4}..{hi:.4} ({:.2} dB)",
+                20.0 * (hi / lo).log10()
+            );
         }
     }
 }

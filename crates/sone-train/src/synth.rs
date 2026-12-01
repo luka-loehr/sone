@@ -31,8 +31,11 @@ pub fn stems_song(seconds: f32, rng: &mut Rng) -> [[Vec<f32>; 2]; 4] {
     let scale = [0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0];
     let mut out: [[Vec<f32>; 2]; 4] = std::array::from_fn(|_| [vec![0.0; n], vec![0.0; n]]);
     let beats = (seconds / beat) as usize + 1;
-    let notes: Vec<f32> = (0..beats).map(|_| scale[(rng.next_u64() % 7) as usize]).collect();
+    let notes: Vec<f32> = (0..beats)
+        .map(|_| scale[(rng.next_u64() % 7) as usize])
+        .collect();
     let voice_pan = 0.4 + 0.2 * rng.uniform();
+    #[allow(clippy::needless_range_loop)]
     for i in 0..n {
         let t = i as f32 / SR;
         let b = (t / beat) as usize;
@@ -117,7 +120,11 @@ pub fn cochlea_dataset(out: &Path, songs: usize, seconds: f32, seed: u64) -> Res
         std::fs::create_dir_all(&dir)?;
         let stems = stems_song(seconds, &mut rng);
         let n = stems[0][0].len();
-        let mix: [Vec<f32>; 2] = std::array::from_fn(|c| (0..n).map(|i| stems.iter().map(|st| st[c][i]).sum()).collect());
+        let mix: [Vec<f32>; 2] = std::array::from_fn(|c| {
+            (0..n)
+                .map(|i| stems.iter().map(|st| st[c][i]).sum())
+                .collect()
+        });
         write_wav(&dir.join("mixture.wav"), &mix[0], &mix[1])?;
         for (name, st) in crate::data_cochlea::STEM_NAMES.iter().zip(&stems) {
             write_wav(&dir.join(format!("{name}.wav")), &st[0], &st[1])?;
@@ -149,7 +156,8 @@ pub fn tympanum_dataset(out: &Path, songs: usize, seconds: f32, seed: u64) -> Re
             }
             *a = 0.03 * v;
         }
-        let (mut beats, mut downbeats, mut phrases, mut vocals, mut line_ends) = (vec![], vec![], vec![], vec![], vec![]);
+        let (mut beats, mut downbeats, mut phrases, mut vocals, mut line_ends) =
+            (vec![], vec![], vec![], vec![], vec![]);
         let mut b = 0;
         loop {
             let t = offset + b as f32 * beat;
@@ -183,7 +191,9 @@ pub fn tympanum_dataset(out: &Path, songs: usize, seconds: f32, seed: u64) -> Re
                     if at + j < n {
                         let tj = j as f32 / SR;
                         let vib = 1.0 + 0.015 * (TAU * 5.0 * tj).sin();
-                        audio[at + j] += 0.1 * ((TAU * f0 * vib * tj).sin() + 0.5 * (TAU * 2.0 * f0 * vib * tj).sin());
+                        audio[at + j] += 0.1
+                            * ((TAU * f0 * vib * tj).sin()
+                                + 0.5 * (TAU * 2.0 * f0 * vib * tj).sin());
                     }
                 }
             }
@@ -196,14 +206,29 @@ pub fn tympanum_dataset(out: &Path, songs: usize, seconds: f32, seed: u64) -> Re
             "beats": beats, "downbeats": downbeats, "vocals": vocals, "line_ends": line_ends,
             "phrase_starts": phrases, "key": sone_infer::config::KEYS[key], "tuning_cents": tuning,
         });
-        std::fs::write(out.join(format!("{name}.json")), serde_json::to_string_pretty(&label)?)?;
+        std::fs::write(
+            out.join(format!("{name}.json")),
+            serde_json::to_string_pretty(&label)?,
+        )?;
     }
     Ok(())
 }
 
-fn beat_row(rng: &mut Rng, vocal: bool, drums: bool, beat_in_bar: usize, bar: usize) -> BeatFeatures {
+fn beat_row(
+    rng: &mut Rng,
+    vocal: bool,
+    drums: bool,
+    beat_in_bar: usize,
+    bar: usize,
+) -> BeatFeatures {
     let mut f = vec![0.0f32; FEATURES.len()];
-    let db = |on: bool, rng: &mut Rng| if on { -6.0 + rng.sym(3.0) } else { -60.0 + rng.sym(5.0) };
+    let db = |on: bool, rng: &mut Rng| {
+        if on {
+            -6.0 + rng.sym(3.0)
+        } else {
+            -60.0 + rng.sym(5.0)
+        }
+    };
     f[0] = db(vocal, rng);
     f[1] = db(drums, rng);
     f[2] = f[1] - 3.0;
@@ -216,8 +241,8 @@ fn beat_row(rng: &mut Rng, vocal: bool, drums: bool, beat_in_bar: usize, bar: us
     f[9] = beat_in_bar as f32;
     f[10] = (bar % 8) as f32;
     f[11] = rng.uniform();
-    for c in 12..24 {
-        f[c] = rng.uniform();
+    for v in &mut f[12..24] {
+        *v = rng.uniform();
     }
     f
 }
@@ -229,18 +254,32 @@ fn beat_row(rng: &mut Rng, vocal: bool, drums: bool, beat_in_bar: usize, bar: us
 pub fn example(rng: &mut Rng, id: usize) -> Example {
     let gap = rng.uniform() < 0.15;
     let tempo_a = 118.0 + rng.sym(10.0);
-    let tempo_b = if gap { tempo_a * 0.75 } else { tempo_a * (1.0 + rng.sym(0.03)) };
+    let tempo_b = if gap {
+        tempo_a * 0.75
+    } else {
+        tempo_a * (1.0 + rng.sym(0.03))
+    };
     let intro = (rng.next_u64() % 3) as usize; // 0 voice only, 1 beat only, 2 neither
     let recipe = if gap {
         Recipe::Gap
     } else {
-        [Recipe::VoiceOverBeat, Recipe::Sneak, Recipe::OutroUnderIntro][intro]
+        [
+            Recipe::VoiceOverBeat,
+            Recipe::Sneak,
+            Recipe::OutroUnderIntro,
+        ][intro]
     };
-    let a_beats: Vec<BeatFeatures> = (0..80).map(|i| beat_row(rng, i < 56 && (i / 8) % 2 == 0, true, i % 4, i / 4)).collect();
+    let a_beats: Vec<BeatFeatures> = (0..80)
+        .map(|i| beat_row(rng, i < 56 && (i / 8) % 2 == 0, true, i % 4, i / 4))
+        .collect();
     let b_beats: Vec<BeatFeatures> = (0..128)
         .map(|i| {
             let before = i < 64;
-            let (v, d) = if before { (intro == 0, intro == 1) } else { (true, true) };
+            let (v, d) = if before {
+                (intro == 0, intro == 1)
+            } else {
+                (true, true)
+            };
             beat_row(rng, v, d, i % 4, i / 4)
         })
         .collect();
@@ -254,14 +293,58 @@ pub fn example(rng: &mut Rng, id: usize) -> Example {
         .map(|i| {
             let u = (i as f32 - 64.0) / 4.0; // bars relative to the one
             let before = u < 0.0;
-            let ramp = |from: f32| if u < -from { 1.0 } else if before { (-u / from).clamp(0.0, 1.0) } else { 0.0 };
+            let ramp = |from: f32| {
+                if u < -from {
+                    1.0
+                } else if before {
+                    (-u / from).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            };
             let a_on = if before { 1.0 } else { 0.0 };
             let b_in = |at: f32| if u >= -at { 1.0 } else { 0.0 };
             match recipe {
-                Recipe::VoiceOverBeat => [if u < -start_bars { 1.0 } else { 0.0 }, a_on, a_on, ramp(start_bars), b_in(start_bars), b_in(0.0), b_in(0.0), b_in(0.0)],
-                Recipe::Sneak => [a_on, ramp(swap_bars + 2.0), ramp(swap_bars + 2.0), ramp(swap_bars + 2.0), b_in(0.0), b_in(start_bars), b_in(swap_bars), b_in(0.0)],
-                Recipe::OutroUnderIntro => [0.0, a_on, a_on, 0.0, b_in(0.0), b_in(0.0), b_in(0.0), b_in(start_bars)],
-                Recipe::Gap => [a_on, if u < -2.0 { 1.0 } else { 0.0 }, if u < -2.0 { 1.0 } else { 0.0 }, 0.0, b_in(0.0), b_in(0.0), b_in(0.0), b_in(0.0)],
+                Recipe::VoiceOverBeat => [
+                    if u < -start_bars { 1.0 } else { 0.0 },
+                    a_on,
+                    a_on,
+                    ramp(start_bars),
+                    b_in(start_bars),
+                    b_in(0.0),
+                    b_in(0.0),
+                    b_in(0.0),
+                ],
+                Recipe::Sneak => [
+                    a_on,
+                    ramp(swap_bars + 2.0),
+                    ramp(swap_bars + 2.0),
+                    ramp(swap_bars + 2.0),
+                    b_in(0.0),
+                    b_in(start_bars),
+                    b_in(swap_bars),
+                    b_in(0.0),
+                ],
+                Recipe::OutroUnderIntro => [
+                    0.0,
+                    a_on,
+                    a_on,
+                    0.0,
+                    b_in(0.0),
+                    b_in(0.0),
+                    b_in(0.0),
+                    b_in(start_bars),
+                ],
+                Recipe::Gap => [
+                    a_on,
+                    if u < -2.0 { 1.0 } else { 0.0 },
+                    if u < -2.0 { 1.0 } else { 0.0 },
+                    0.0,
+                    b_in(0.0),
+                    b_in(0.0),
+                    b_in(0.0),
+                    b_in(0.0),
+                ],
             }
         })
         .collect();
@@ -280,7 +363,11 @@ pub fn example(rng: &mut Rng, id: usize) -> Example {
         swap_bars,
         lanes,
         measures: Default::default(),
-        label: Label { good: 1, issues: vec![], source: "rules".into() },
+        label: Label {
+            good: 1,
+            issues: vec![],
+            source: "rules".into(),
+        },
     };
     if rng.uniform() < 0.5 {
         let issue = match rng.next_u64() % 4 {
@@ -299,7 +386,11 @@ pub fn example(rng: &mut Rng, id: usize) -> Example {
             }
             2 => {
                 // A's beat gone four bars before the one
-                ex.lanes.iter_mut().skip(48).take(16).for_each(|l| l[1] = 0.0);
+                ex.lanes
+                    .iter_mut()
+                    .skip(48)
+                    .take(16)
+                    .for_each(|l| l[1] = 0.0);
                 Issue::ABeatGoneBeforeOne
             }
             _ => {
@@ -308,7 +399,11 @@ pub fn example(rng: &mut Rng, id: usize) -> Example {
                 Issue::TailAfterOne
             }
         };
-        ex.label = Label { good: 0, issues: vec![issue], source: "perturbed".into() };
+        ex.label = Label {
+            good: 0,
+            issues: vec![issue],
+            source: "perturbed".into(),
+        };
     }
     ex
 }

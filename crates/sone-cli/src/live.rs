@@ -23,11 +23,16 @@ fn read_voice(path: &std::path::Path) -> Result<Vec<[f32; 2]>> {
         hound::SampleFormat::Float => r.samples::<f32>().collect::<std::result::Result<_, _>>()?,
         hound::SampleFormat::Int => {
             let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
-            r.samples::<i32>().map(|s| s.map(|v| v as f32 * scale)).collect::<std::result::Result<_, _>>()?
+            r.samples::<i32>()
+                .map(|s| s.map(|v| v as f32 * scale))
+                .collect::<std::result::Result<_, _>>()?
         }
     };
     let ch = usize::from(spec.channels.max(1));
-    let frames: Vec<[f32; 2]> = flat.chunks_exact(ch).map(|c| [c[0], c[ch.min(2) - 1]]).collect();
+    let frames: Vec<[f32; 2]> = flat
+        .chunks_exact(ch)
+        .map(|c| [c[0], c[ch.min(2) - 1]])
+        .collect();
     if spec.sample_rate == SAMPLE_RATE {
         return Ok(frames);
     }
@@ -47,7 +52,11 @@ pub fn run(args: Args) -> Result<()> {
     if args.words.len() < 2 {
         bail!("sone live <A> <B> [<C>…] --stems DIR --beats DIR --out FILE.wav");
     }
-    let mut lib = Library::new(&args.path("stems")?, &args.path("beats")?, args.get_or("loudness", STATION_LUFS)?);
+    let mut lib = Library::new(
+        &args.path("stems")?,
+        &args.path("beats")?,
+        args.get_or("loudness", STATION_LUFS)?,
+    );
     let out_path = args.path("out")?;
     let from_s: f64 = args.get_or("from", 0.0)?;
     let queue_at: f64 = args.get_or("queue-at", 2.0)?;
@@ -57,16 +66,40 @@ pub fn run(args: Args) -> Result<()> {
     let voice = args.opt_path("voice").map(|p| read_voice(&p)).transpose()?;
     let talk = talk.or(voice.as_ref().map(|v| v.len() as f64 / RATE));
     // `--skip`: the listener asks for the next song while this one plays; without it the song plays to its end.
-    let when = if args.flag("skip") { When::Now } else { When::AtEnd };
-    let cfg = Config { lookahead_s: args.get_or("lookahead", 30.0)?, ..Config::default() };
+    let when = if args.flag("skip") {
+        When::Now
+    } else {
+        When::AtEnd
+    };
+    let cfg = Config {
+        lookahead_s: args.get_or("lookahead", 30.0)?,
+        ..Config::default()
+    };
 
     let first = lib.song(&args.words[0])?;
     let mut renderer = StemRenderer::default();
     renderer.add(first.clone());
-    let mut live = Live::new(Box::new(OnAir(first)), (from_s * RATE) as usize, renderer, KeyLock::default(), cfg);
+    let mut live = Live::new(
+        Box::new(OnAir(first)),
+        (from_s * RATE) as usize,
+        renderer,
+        KeyLock::default(),
+        cfg,
+    );
 
-    let mut wav = hound::WavWriter::create(&out_path, hound::WavSpec { channels: 2, sample_rate: SAMPLE_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int })?;
-    let mut events_file = args.opt_path("events").map(std::fs::File::create).transpose()?;
+    let mut wav = hound::WavWriter::create(
+        &out_path,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    let mut events_file = args
+        .opt_path("events")
+        .map(std::fs::File::create)
+        .transpose()?;
     let started = Instant::now();
     let mut cpu = || started.elapsed();
 
@@ -114,10 +147,27 @@ pub fn run(args: Args) -> Result<()> {
                 f.write_all(b"\n")?;
             }
             match e {
-                Event::Plan { t, recipe, starts_at, one_at, ends_at, tts, tempo, key, confidence, .. } => {
-                    eprintln!("{t:8.2} s  plan: {recipe:?}, starts {starts_at:.2} s, the one {one_at:.2} s, ends {ends_at:.2} s; tempo {:.2} → {:.2} BPM ({}, {:+.2} %), keys {} → {} ({}), confidence {confidence:.2}", tempo.a, tempo.b, tempo.ratio, tempo.stretch_pct, key.a, key.b, key.fit);
+                Event::Plan {
+                    t,
+                    recipe,
+                    starts_at,
+                    one_at,
+                    ends_at,
+                    tts,
+                    tempo,
+                    key,
+                    confidence,
+                    ..
+                } => {
+                    eprintln!(
+                        "{t:8.2} s  plan: {recipe:?}, starts {starts_at:.2} s, the one {one_at:.2} s, ends {ends_at:.2} s; tempo {:.2} → {:.2} BPM ({}, {:+.2} %), keys {} → {} ({}), confidence {confidence:.2}",
+                        tempo.a, tempo.b, tempo.ratio, tempo.stretch_pct, key.a, key.b, key.fit
+                    );
                     if let Some(s) = tts {
-                        eprintln!("             the DJ may talk from {:.2} s, has to end by {:.2} s ({:.1} s at most), over {}", s.slot_from, s.must_end_by, s.max_seconds, s.over);
+                        eprintln!(
+                            "             the DJ may talk from {:.2} s, has to end by {:.2} s ({:.1} s at most), over {}",
+                            s.slot_from, s.must_end_by, s.max_seconds, s.over
+                        );
                     }
                 }
                 Event::TransitionStarted { t } => eprintln!("{t:8.2} s  transition started"),
@@ -138,9 +188,20 @@ pub fn run(args: Args) -> Result<()> {
     }
     wav.finalize()?;
     let seconds = live.now();
-    eprintln!("\n{seconds:.1} s of audio in {:.2} s ({:.2} % of one core); slowest block {:.0} ms, {slow_blocks} of {} blocks took longer than they last", spent.as_secs_f64(), 100.0 * spent.as_secs_f64() / seconds, slowest.as_secs_f64() * 1000.0, (seconds / block_s) as usize);
+    eprintln!(
+        "\n{seconds:.1} s of audio in {:.2} s ({:.2} % of one core); slowest block {:.0} ms, {slow_blocks} of {} blocks took longer than they last",
+        spent.as_secs_f64(),
+        100.0 * spent.as_secs_f64() / seconds,
+        slowest.as_secs_f64() * 1000.0,
+        (seconds / block_s) as usize
+    );
     for (spec, report, took, audio_s) in &live.renderer().done {
-        eprintln!("rendered {}: {audio_s:.1} s of audio in {took:.2} s, beats {:+.1} ms apart, stretch {:+.2} %", spec.id, crate::adapters::beat_offset_ms(report), report.stretch_pct);
+        eprintln!(
+            "rendered {}: {audio_s:.1} s of audio in {took:.2} s, beats {:+.1} ms apart, stretch {:+.2} %",
+            spec.id,
+            crate::adapters::beat_offset_ms(report),
+            report.stretch_pct
+        );
     }
     Ok(())
 }

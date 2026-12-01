@@ -12,15 +12,33 @@ use crate::structure::Structure;
 /// and would smear the timing.
 pub fn attack_envelope(m: &Measurements) -> Vec<f32> {
     let n = m.len / HOP;
-    let e: Vec<f64> = (0..n).map(|h| m.hop_energy(Lane::Attack, h) / HOP as f64).collect();
+    let e: Vec<f64> = (0..n)
+        .map(|h| m.hop_energy(Lane::Attack, h) / HOP as f64)
+        .collect();
     // scipy uniform_filter1d(size=6, mode="reflect"): e[i-3..=i+2]
     let at = |i: i64| -> f64 {
         let n = n as i64;
-        let j = if i < 0 { -i - 1 } else if i >= n { 2 * n - i - 1 } else { i };
+        let j = if i < 0 {
+            -i - 1
+        } else if i >= n {
+            2 * n - i - 1
+        } else {
+            i
+        };
         e[j.clamp(0, n - 1) as usize]
     };
-    let l: Vec<f64> = (0..n as i64).map(|i| ((i - 3..=i + 2).map(at).sum::<f64>() / 6.0 + 1e-6).log10()).collect();
-    (0..n).map(|i| if i == 0 { 0.0 } else { (l[i] - l[i - 1]).max(0.0) as f32 }).collect()
+    let l: Vec<f64> = (0..n as i64)
+        .map(|i| ((i - 3..=i + 2).map(at).sum::<f64>() / 6.0 + 1e-6).log10())
+        .collect();
+    (0..n)
+        .map(|i| {
+            if i == 0 {
+                0.0
+            } else {
+                (l[i] - l[i - 1]).max(0.0) as f32
+            }
+        })
+        .collect()
 }
 
 /// A local grid: beat `k` (counted from the anchor bar's downbeat) at
@@ -40,17 +58,31 @@ impl Grid {
 }
 
 /// handmix.py's `grid(bar, span_bars, beat_shift, fit_bars)`.
-pub fn grid(s: &Structure, env: &[f32], bar: usize, span_bars: i64, beat_shift: i64, fit_bars: Option<(usize, usize)>) -> Grid {
+pub fn grid(
+    s: &Structure,
+    env: &[f32],
+    bar: usize,
+    span_bars: i64,
+    beat_shift: i64,
+    fit_bars: Option<(usize, usize)>,
+) -> Grid {
     let beats = &s.json.beats;
     let idx = &s.idx;
     let down = &s.down;
     let k0 = idx[down[bar.min(down.len() - 1)]] + beat_shift;
     let sel: Vec<usize> = match fit_bars {
         Some((lo, hi)) => {
-            let (a, b) = (idx[down[lo.min(down.len() - 1)]], idx[down[hi.min(down.len() - 1)]]);
-            (0..beats.len()).filter(|&i| idx[i] >= a && idx[i] <= b).collect()
+            let (a, b) = (
+                idx[down[lo.min(down.len() - 1)]],
+                idx[down[hi.min(down.len() - 1)]],
+            );
+            (0..beats.len())
+                .filter(|&i| idx[i] >= a && idx[i] <= b)
+                .collect()
         }
-        None => (0..beats.len()).filter(|&i| (idx[i] - k0).abs() <= span_bars * 4).collect(),
+        None => (0..beats.len())
+            .filter(|&i| (idx[i] - k0).abs() <= span_bars * 4)
+            .collect(),
     };
     let mut b: Vec<f64> = sel.iter().map(|&i| beats[i]).collect();
     let mut k: Vec<f64> = sel.iter().map(|&i| (idx[i] - k0) as f64).collect();
@@ -61,12 +93,22 @@ pub fn grid(s: &Structure, env: &[f32], bar: usize, span_bars: i64, beat_shift: 
             break;
         }
         (period, t0) = lstsq_line(&k, &b);
-        let ok: Vec<bool> = k.iter().zip(&b).map(|(&kk, &bb)| (bb - (period * kk + t0)).abs() < 0.03).collect();
+        let ok: Vec<bool> = k
+            .iter()
+            .zip(&b)
+            .map(|(&kk, &bb)| (bb - (period * kk + t0)).abs() < 0.03)
+            .collect();
         let n_ok = ok.iter().filter(|&&o| o).count();
         if n_ok == ok.len() || n_ok < 8 {
             break;
         }
-        let keep = |v: &[f64]| v.iter().zip(&ok).filter(|p| *p.1).map(|p| *p.0).collect::<Vec<f64>>();
+        let keep = |v: &[f64]| {
+            v.iter()
+                .zip(&ok)
+                .filter(|p| *p.1)
+                .map(|p| *p.0)
+                .collect::<Vec<f64>>()
+        };
         b = keep(&b);
         k = keep(&k);
     }
@@ -92,5 +134,9 @@ pub fn grid(s: &Structure, env: &[f32], bar: usize, span_bars: i64, beat_shift: 
             best = (v, d);
         }
     }
-    Grid { t0: t0 + best.1, period, nudge: best.1 }
+    Grid {
+        t0: t0 + best.1,
+        period,
+        nudge: best.1,
+    }
 }

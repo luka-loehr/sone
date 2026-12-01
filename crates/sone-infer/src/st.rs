@@ -63,10 +63,20 @@ impl Mat {
         out.clear();
         if self.f16 {
             let raw = &file.bytes[self.start..self.start + 2 * n];
-            out.extend(raw.as_chunks::<2>().0.iter().map(|&b| f16_to_f32(u16::from_le_bytes(b))));
+            out.extend(
+                raw.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&b| f16_to_f32(u16::from_le_bytes(b))),
+            );
         } else {
             let raw = &file.bytes[self.start..self.start + 4 * n];
-            out.extend(raw.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)));
+            out.extend(
+                raw.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|&b| f32::from_le_bytes(b)),
+            );
         }
         out
     }
@@ -84,10 +94,15 @@ impl WeightFile {
 
     fn parse(bytes: Bytes) -> Result<Self> {
         ensure!(bytes.len() >= 8, "weights: truncated");
-        let header_len = u64::from_le_bytes(bytes[..8].try_into()?) as usize;
-        let data_start = 8 + header_len;
+        let header_len_u64 = u64::from_le_bytes(bytes[..8].try_into()?);
+        let header_len =
+            usize::try_from(header_len_u64).context("weights: header length overflow")?;
+        let data_start = 8usize
+            .checked_add(header_len)
+            .context("weights: header length overflow")?;
         ensure!(bytes.len() >= data_start, "weights: truncated header");
-        let header: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes[8..data_start])?;
+        let header: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&bytes[8..data_start])?;
         let mut tensors = HashMap::new();
         let mut metadata = BTreeMap::new();
         for (name, info) in header {
@@ -104,21 +119,66 @@ impl WeightFile {
                 .as_array()
                 .ok_or_else(|| anyhow!("weights: {name} has no shape"))?
                 .iter()
-                .map(|v| v.as_u64().unwrap_or(0) as usize)
-                .collect();
-            let offsets = info["data_offsets"].as_array().ok_or_else(|| anyhow!("weights: {name} has no offsets"))?;
-            let (start, end) = (offsets[0].as_u64().unwrap_or(0) as usize, offsets[1].as_u64().unwrap_or(0) as usize);
+                .map(|v| {
+                    v.as_u64()
+                        .and_then(|d| usize::try_from(d).ok())
+                        .ok_or_else(|| anyhow!("weights: {name} has invalid shape dimension"))
+                })
+                .collect::<Result<_>>()?;
+            let offsets = info["data_offsets"]
+                .as_array()
+                .ok_or_else(|| anyhow!("weights: {name} has no offsets"))?;
+            ensure!(offsets.len() == 2, "weights: {name} must have two offsets");
+            let start = offsets[0]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| anyhow!("weights: {name} has invalid start offset"))?;
+            let end = offsets[1]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| anyhow!("weights: {name} has invalid end offset"))?;
             let f16 = match dtype {
                 "F32" => false,
                 "F16" => true,
                 other => bail!("weights: {name} has dtype {other}"),
             };
-            let size = if f16 { 2 } else { 4 };
-            ensure!(start <= end && data_start + end <= bytes.len(), "weights: {name} out of range");
-            ensure!(end - start == size * shape.iter().product::<usize>(), "weights: {name} size mismatch");
-            tensors.insert(name, Entry { shape, f16, start: data_start + start, end: data_start + end });
+            let size = if f16 { 2usize } else { 4usize };
+            let abs_start = data_start
+                .checked_add(start)
+                .ok_or_else(|| anyhow!("weights: {name} offset overflow"))?;
+            let abs_end = data_start
+                .checked_add(end)
+                .ok_or_else(|| anyhow!("weights: {name} offset overflow"))?;
+            ensure!(
+                start <= end && abs_end <= bytes.len(),
+                "weights: {name} out of range"
+            );
+            let elems = shape
+                .iter()
+                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                .ok_or_else(|| anyhow!("weights: {name} shape overflow"))?;
+            let expected_bytes = elems
+                .checked_mul(size)
+                .ok_or_else(|| anyhow!("weights: {name} size overflow"))?;
+            ensure!(
+                end - start == expected_bytes,
+                "weights: {name} size mismatch"
+            );
+            tensors.insert(
+                name,
+                Entry {
+                    shape,
+                    f16,
+                    start: abs_start,
+                    end: abs_end,
+                },
+            );
         }
-        Ok(Self { bytes, tensors, metadata })
+        Ok(Self {
+            bytes,
+            tensors,
+            metadata,
+        })
     }
 
     /// The `config` metadata entry, parsed.
@@ -128,15 +188,33 @@ impl WeightFile {
 
     /// The `config` metadata entry, accepting any of the given model identifiers.
     pub fn config_any<T: serde::de::DeserializeOwned>(&self, models: &[&str]) -> Result<T> {
-        let found = self.metadata.get("model").map(String::as_str).unwrap_or("?");
-        ensure!(models.contains(&found), "weights: file holds a {found} network, expected one of {models:?}");
-        let text = self.metadata.get("config").context("weights: no config in metadata")?;
+        let found = self
+            .metadata
+            .get("model")
+            .map(String::as_str)
+            .unwrap_or("?");
+        ensure!(
+            models.contains(&found),
+            "weights: file holds a {found} network, expected one of {models:?}"
+        );
+        let text = self
+            .metadata
+            .get("config")
+            .context("weights: no config in metadata")?;
         Ok(serde_json::from_str(text)?)
     }
 
     fn take(&mut self, name: &str, shape: &[usize]) -> Result<Entry> {
-        let e = self.tensors.remove(name).with_context(|| format!("weights: {name} missing"))?;
-        ensure!(e.shape == shape, "weights: {name} has shape {:?}, expected {:?}", e.shape, shape);
+        let e = self
+            .tensors
+            .remove(name)
+            .with_context(|| format!("weights: {name} missing"))?;
+        ensure!(
+            e.shape == shape,
+            "weights: {name} has shape {:?}, expected {:?}",
+            e.shape,
+            shape
+        );
         Ok(e)
     }
 
@@ -145,16 +223,29 @@ impl WeightFile {
         let e = self.take(name, shape)?;
         let raw = &self.bytes[e.start..e.end];
         Ok(if e.f16 {
-            raw.as_chunks::<2>().0.iter().map(|&b| f16_to_f32(u16::from_le_bytes(b))).collect()
+            raw.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&b| f16_to_f32(u16::from_le_bytes(b)))
+                .collect()
         } else {
-            raw.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect()
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&b| f32::from_le_bytes(b))
+                .collect()
         })
     }
 
     /// A `(rows, cols)` matrix, left in the file.
     pub fn mat(&mut self, name: &str, rows: usize, cols: usize) -> Result<Mat> {
         let e = self.take(name, &[rows, cols])?;
-        Ok(Mat { start: e.start, f16: e.f16, rows, cols })
+        Ok(Mat {
+            start: e.start,
+            f16: e.f16,
+            rows,
+            cols,
+        })
     }
 
     /// Fails when the file holds tensors no loader asked for.
@@ -162,7 +253,11 @@ impl WeightFile {
         if !self.tensors.is_empty() {
             let mut left: Vec<&String> = self.tensors.keys().collect();
             left.sort();
-            bail!("weights: {} unexpected tensors, e.g. {:?}", left.len(), &left[..left.len().min(5)]);
+            bail!(
+                "weights: {} unexpected tensors, e.g. {:?}",
+                left.len(),
+                &left[..left.len().min(5)]
+            );
         }
         Ok(())
     }
@@ -174,7 +269,11 @@ impl WeightFile {
     /// Split a unified `sone` WeightFile zero-copy into one WeightFile per organ
     /// (`cochlea.*`, `tympanum.*`, `cortex.*`, `cingulate.*`), rejecting any leftover tensors.
     pub fn split_bundle(self, stages: &[&str]) -> Result<BTreeMap<String, Self>> {
-        let found = self.metadata.get("model").map(String::as_str).unwrap_or("?");
+        let found = self
+            .metadata
+            .get("model")
+            .map(String::as_str)
+            .unwrap_or("?");
         ensure!(
             found == "sone" || found == "bundle",
             "weights: file holds a {found} network, not unified sone bundle"
@@ -194,7 +293,9 @@ impl WeightFile {
             let mut matched = false;
             for &st in stages {
                 if let Some(rest) = full_name.strip_prefix(st).and_then(|r| r.strip_prefix('.')) {
-                    maps.get_mut(st).unwrap().insert(rest.to_string(), entry.clone());
+                    maps.get_mut(st)
+                        .unwrap()
+                        .insert(rest.to_string(), entry.clone());
                     matched = true;
                     break;
                 }
@@ -228,7 +329,10 @@ impl WeightFile {
 
 /// Losslessly pack multiple single-organ `.safetensors` buffers `(organ, bytes)` into one
 /// unified 8-byte-aligned `sone` `.safetensors` bundle without re-encoding raw FP16/FP32 values.
-pub fn merge_bundle(parts: &[(&str, &[u8])], extra_meta: &BTreeMap<String, String>) -> Result<Vec<u8>> {
+pub fn merge_bundle(
+    parts: &[(&str, &[u8])],
+    extra_meta: &BTreeMap<String, String>,
+) -> Result<Vec<u8>> {
     let mut meta = extra_meta.clone();
     meta.insert("model".to_string(), "sone".to_string());
     meta.insert("format".to_string(), "sone-infer/1".to_string());
@@ -314,7 +418,11 @@ pub fn merge_bundle(parts: &[(&str, &[u8])], extra_meta: &BTreeMap<String, Strin
 pub type NamedTensor = (String, Vec<usize>, Vec<f32>);
 
 /// Serialise tensors as safetensors, F16 (`half`) or F32, sorted by name.
-pub fn write(tensors: &[NamedTensor], half: bool, metadata: &BTreeMap<String, String>) -> Result<Vec<u8>> {
+pub fn write(
+    tensors: &[NamedTensor],
+    half: bool,
+    metadata: &BTreeMap<String, String>,
+) -> Result<Vec<u8>> {
     let mut sorted: Vec<&NamedTensor> = tensors.iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
     let mut header = serde_json::Map::new();
@@ -323,7 +431,11 @@ pub fn write(tensors: &[NamedTensor], half: bool, metadata: &BTreeMap<String, St
     }
     let mut data = Vec::new();
     for (name, shape, values) in sorted {
-        ensure!(values.len() == shape.iter().product::<usize>(), "{name}: {} values for shape {shape:?}", values.len());
+        ensure!(
+            values.len() == shape.iter().product::<usize>(),
+            "{name}: {} values for shape {shape:?}",
+            values.len()
+        );
         ensure!(!header.contains_key(name), "{name} twice");
         let start = data.len();
         if half {
@@ -387,7 +499,10 @@ mod tests {
 
     #[test]
     fn wrong_shape_and_leftovers_fail() {
-        let tensors = vec![("x".to_string(), vec![2], vec![1.0, 2.0]), ("y".to_string(), vec![1], vec![0.0])];
+        let tensors = vec![
+            ("x".to_string(), vec![2], vec![1.0, 2.0]),
+            ("y".to_string(), vec![1], vec![0.0]),
+        ];
         let bytes = write(&tensors, false, &BTreeMap::new()).unwrap();
         let mut f = WeightFile::from_vec(bytes).unwrap();
         assert!(f.vec("x", &[3]).is_err());

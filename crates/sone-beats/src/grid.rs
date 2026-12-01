@@ -40,7 +40,9 @@ impl OnsetEnvelope {
         let hop = (sample_rate as f32 / FPS).round() as usize;
         let bins = ((MAX_HZ / sample_rate as f32 * N_FFT as f32) as usize).min(N_FFT / 2);
         let window = (0..N_FFT)
-            .map(|n| (0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / N_FFT as f64).cos()) as f32)
+            .map(|n| {
+                (0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / N_FFT as f64).cos()) as f32
+            })
             .collect();
         Self {
             hop,
@@ -75,7 +77,11 @@ impl OnsetEnvelope {
         let mut frame = std::mem::take(&mut self.frame);
         for (n, v) in frame.iter_mut().enumerate() {
             let i = first + n as i64;
-            let s = if i < 0 || i as usize >= self.len { 0.0 } else { self.buf[i as usize - self.base] };
+            let s = if i < 0 || i as usize >= self.len {
+                0.0
+            } else {
+                self.buf[i as usize - self.base]
+            };
             *v = s * self.window[n];
         }
         let spectrum = self.fft.magnitudes(&frame);
@@ -86,7 +92,11 @@ impl OnsetEnvelope {
             flux += (v - *prev).max(0.0);
             *prev = v;
         }
-        self.values.push(if self.next == 0 { 0.0 } else { flux / self.bins as f32 });
+        self.values.push(if self.next == 0 {
+            0.0
+        } else {
+            flux / self.bins as f32
+        });
         self.next += 1;
     }
 }
@@ -152,7 +162,14 @@ const NET_WEIGHT: f32 = 2.0;
 /// Fit the grid over `span` (song seconds). `env` is the whole envelope
 /// (frame 0 at 0 s); `period0` is the starting tempo (from the network's
 /// beats), searched within ±4 %. `env`'s frame 0 is at `env_t0` s.
-pub fn fit_grid(env: &[f32], env_t0: f32, span: (f32, f32), period0: f32, votes: &Votes, net_beats: &[f32]) -> Grid {
+pub fn fit_grid(
+    env: &[f32],
+    env_t0: f32,
+    span: (f32, f32),
+    period0: f32,
+    votes: &Votes,
+    net_beats: &[f32],
+) -> Grid {
     let (local, t_env) = normalised(env, env_t0, span);
     let net_span = (votes.t0, votes.t0 + votes.beat.len() as f32 / FPS);
     fit(&local, t_env, span, net_span, period0, votes, net_beats)
@@ -179,7 +196,15 @@ fn normalised(env: &[f32], env_t0: f32, span: (f32, f32)) -> (Vec<f32>, f32) {
     (local, env_t0 + f0 as f32 / FPS)
 }
 
-fn fit(local: &[f32], t_env: f32, span: (f32, f32), net_span: (f32, f32), period0: f32, votes: &Votes, net_beats: &[f32]) -> Grid {
+fn fit(
+    local: &[f32],
+    t_env: f32,
+    span: (f32, f32),
+    net_span: (f32, f32),
+    period0: f32,
+    votes: &Votes,
+    net_beats: &[f32],
+) -> Grid {
     let score = |period: f32, phase: f32| -> f32 {
         let mut s = 0.0;
         let mut n = 0;
@@ -215,14 +240,19 @@ fn fit(local: &[f32], t_env: f32, span: (f32, f32), net_span: (f32, f32), period
             c += a.cos();
             s += a.sin();
         }
-        Some(s.atan2(c).rem_euclid(2.0 * std::f32::consts::PI) / (2.0 * std::f32::consts::PI) * period)
+        Some(
+            s.atan2(c).rem_euclid(2.0 * std::f32::consts::PI) / (2.0 * std::f32::consts::PI)
+                * period,
+        )
     };
     let mut best = (f32::NEG_INFINITY, period0, 0.0);
     for i in -40..=40 {
         let period = period0 * (1.0 + i as f32 * 0.001);
         let phases: Vec<f32> = match anchor(period) {
             Some(a) => (-8..=8).map(|j| a + j as f32 * 0.005).collect(),
-            None => (0..(period / 0.01) as usize).map(|j| j as f32 * 0.01).collect(),
+            None => (0..(period / 0.01) as usize)
+                .map(|j| j as f32 * 0.01)
+                .collect(),
         };
         for phase in phases {
             let s = score(period, phase);
@@ -252,13 +282,23 @@ fn fit(local: &[f32], t_env: f32, span: (f32, f32), net_span: (f32, f32), period
     for k in k0..=k1 {
         votes4[k.rem_euclid(4) as usize] += at(votes.down, votes.t0, phase + k as f32 * period);
     }
-    let down = (0..4).max_by(|&a, &b| votes4[a].total_cmp(&votes4[b])).unwrap_or(0) as i64;
-    Grid { period, phase, down }
+    let down = (0..4)
+        .max_by(|&a, &b| votes4[a].total_cmp(&votes4[b]))
+        .unwrap_or(0) as i64;
+    Grid {
+        period,
+        phase,
+        down,
+    }
 }
 
 /// Median inter-beat interval of beats (s), if there are enough.
 pub fn median_period(beats: &[f32]) -> Option<f32> {
-    let mut d: Vec<f32> = beats.windows(2).map(|w| w[1] - w[0]).filter(|&d| d > 0.2 && d < 1.5).collect();
+    let mut d: Vec<f32> = beats
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|&d| d > 0.2 && d < 1.5)
+        .collect();
     if d.len() < 3 {
         return None;
     }
@@ -279,7 +319,8 @@ pub fn autocorrelation_period(env: &[f32], env_t0: f32, span: (f32, f32)) -> f32
         if lag >= x.len() {
             break;
         }
-        let r: f32 = x[lag..].iter().zip(&x).map(|(a, b)| a * b).sum::<f32>() / (x.len() - lag) as f32;
+        let r: f32 =
+            x[lag..].iter().zip(&x).map(|(a, b)| a * b).sum::<f32>() / (x.len() - lag) as f32;
         let bpm = 60.0 * FPS / lag as f32;
         let prior = (-0.5 * ((bpm / 120.0).log2() / 0.9).powi(2)).exp();
         if r * prior > best.0 {

@@ -50,7 +50,10 @@ pub struct TympanumOut<B: Backend> {
 
 impl<B: Backend> GruDir<B> {
     fn new(input: usize, hidden: usize, device: &B::Device) -> Self {
-        Self { ih: linear(input, 3 * hidden, true, device), hh: linear(hidden, 3 * hidden, true, device) }
+        Self {
+            ih: linear(input, 3 * hidden, true, device),
+            hh: linear(hidden, 3 * hidden, true, device),
+        }
     }
 
     /// `x (batch, time, input)` → `(batch, time, hidden)`, run forwards or backwards in time.
@@ -65,8 +68,11 @@ impl<B: Backend> GruDir<B> {
             let xt = xp.clone().narrow(1, at, 1).reshape([b, 3 * hidden]);
             let hp = self.hh.forward(h.clone());
             let r = sigmoid(xt.clone().narrow(1, 0, hidden) + hp.clone().narrow(1, 0, hidden));
-            let z = sigmoid(xt.clone().narrow(1, hidden, hidden) + hp.clone().narrow(1, hidden, hidden));
-            let n = (xt.narrow(1, 2 * hidden, hidden) + r * hp.narrow(1, 2 * hidden, hidden)).tanh();
+            let z = sigmoid(
+                xt.clone().narrow(1, hidden, hidden) + hp.clone().narrow(1, hidden, hidden),
+            );
+            let n =
+                (xt.narrow(1, 2 * hidden, hidden) + r * hp.narrow(1, 2 * hidden, hidden)).tanh();
             h = (z.clone().neg() + 1.0) * n + z * h;
             outs.push(h.clone().reshape([b, 1, hidden]));
         }
@@ -85,11 +91,18 @@ impl<B: Backend> TympanumNet<B> {
             in_scale: Param::from_tensor(Tensor::ones([mels], device)),
             in_shift: Param::from_tensor(Tensor::zeros([mels], device)),
             proj: linear(mels, c, true, device),
-            convs: config.dilations.iter().map(|&d| TimeBlock::new(c, 2 * c, config.kernel, d, &mut rng, device)).collect(),
+            convs: config
+                .dilations
+                .iter()
+                .map(|&d| TimeBlock::new(c, 2 * c, config.kernel, d, &mut rng, device))
+                .collect(),
             grus: (0..config.gru_layers)
                 .map(|l| {
                     let input = if l == 0 { c } else { 2 * h };
-                    GruLayer { fwd: GruDir::new(input, h, device), bwd: GruDir::new(input, h, device) }
+                    GruLayer {
+                        fwd: GruDir::new(input, h, device),
+                        bwd: GruDir::new(input, h, device),
+                    }
                 })
                 .collect(),
             frame_head: linear(2 * h, TYMPANUM_FRAME_HEADS.len(), true, device),
@@ -102,7 +115,8 @@ impl<B: Backend> TympanumNet<B> {
     /// `logmel (batch, frames, n_mels)`.
     pub fn forward(&self, logmel: Tensor<B, 3>) -> TympanumOut<B> {
         let [b, t, mels] = logmel.dims();
-        let x = logmel * self.in_scale.val().reshape([1, 1, mels]) + self.in_shift.val().reshape([1, 1, mels]);
+        let x = logmel * self.in_scale.val().reshape([1, 1, mels])
+            + self.in_shift.val().reshape([1, 1, mels]);
         let mut x = gelu(self.proj.forward(x));
         let c = x.dims()[2];
         let mut x4 = x.reshape([b, t, 1, c]);
@@ -116,7 +130,11 @@ impl<B: Backend> TympanumNet<B> {
             x = Tensor::cat(vec![f, r], 2);
         }
         let pooled = x.clone().mean_dim(1).reshape([b, x.dims()[2]]);
-        TympanumOut { frames: self.frame_head.forward(x), key: self.key_head.forward(pooled.clone()), tuning: self.tuning_head.forward(pooled) }
+        TympanumOut {
+            frames: self.frame_head.forward(x),
+            key: self.key_head.forward(pooled.clone()),
+            tuning: self.tuning_head.forward(pooled),
+        }
     }
 
     pub fn export(&self) -> Vec<NamedTensor> {

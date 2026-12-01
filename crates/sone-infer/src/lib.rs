@@ -103,7 +103,10 @@ mod tests {
             let sum: f32 = out.iter().map(|o| o[0][i]).sum();
             assert!((sum - l[i]).abs() < 1e-5);
         }
-        assert!(out[0][0].iter().any(|v| v.abs() > 1e-4), "a random network does something");
+        assert!(
+            out[0][0].iter().any(|v| v.abs() > 1e-4),
+            "a random network does something"
+        );
         let mut whole = vec![[Vec::new(), Vec::new()]; 4];
         net.separate(&mut ws, &l, &r, len, hop * 8, &mut whole);
         for s in 0..4 {
@@ -144,20 +147,40 @@ mod tests {
     #[test]
     fn tympanum_cortex_and_cingulate_run() {
         let c = TympanumConfig::default();
-        let tym = Tympanum::load(WeightFile::from_vec(random::file("tympanum", &c, &c.tensor_shapes(), 1, true).unwrap()).unwrap()).unwrap();
+        let tym = Tympanum::load(
+            WeightFile::from_vec(
+                random::file("tympanum", &c, &c.tensor_shapes(), 1, true).unwrap(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
         let mono: Vec<f32> = (0..44_100).map(|i| (i as f32 * 0.05).sin()).collect();
         let out = tym.analyze(&mut TympanumWorkspace::default(), &mono);
         assert_eq!(out.frames.len(), 44_100 / 882 + 1);
         assert!((out.key.iter().sum::<f32>() - 1.0).abs() < 1e-4);
 
         for cfg in [BeatConfig::cortex(), BeatConfig::cingulate()] {
-            let model = if cfg.kind == BeatKind::Cortex { "cortex" } else { "cingulate" };
-            let net = BeatNet::load(WeightFile::from_vec(random::file(model, &cfg, &cfg.tensor_shapes(), 2, false).unwrap()).unwrap()).unwrap();
+            let model = if cfg.kind == BeatKind::Cortex {
+                "cortex"
+            } else {
+                "cingulate"
+            };
+            let net = BeatNet::load(
+                WeightFile::from_vec(
+                    random::file(model, &cfg, &cfg.tensor_shapes(), 2, false).unwrap(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
             let a = vec![0.5; cfg.a_len * cfg.a_features()];
             let b = vec![-0.5; cfg.b_len * cfg.features];
             let g: Vec<f32> = (0..cfg.globals()).map(|i| i as f32).collect();
             let raw = net.forward_raw(&mut BeatWorkspace::default(), &a, &b, &g);
-            let want = if cfg.kind == BeatKind::Cortex { 4 + 2 + 80 * 8 } else { 1 + sone_core::Issue::ALL.len() };
+            let want = if cfg.kind == BeatKind::Cortex {
+                4 + 2 + 80 * 8
+            } else {
+                1 + sone_core::Issue::ALL.len()
+            };
             assert_eq!(raw.len(), want);
             assert!(raw.iter().all(|v| v.is_finite()));
         }
@@ -178,7 +201,12 @@ mod tests {
         let cb = random::file("cingulate", &cc, &cc.tensor_shapes(), 13, true).unwrap();
 
         let bundle_bytes = merge_bundle(
-            &[("cochlea", &sb), ("tympanum", &eb), ("cortex", &pb), ("cingulate", &cb)],
+            &[
+                ("cochlea", &sb),
+                ("tympanum", &eb),
+                ("cortex", &pb),
+                ("cingulate", &cb),
+            ],
             &std::collections::BTreeMap::new(),
         )
         .unwrap();
@@ -188,7 +216,9 @@ mod tests {
         let a = vec![0.25; pc.a_len * pc.a_features()];
         let b = vec![-0.25; pc.b_len * pc.features];
         let g = vec![0.1; pc.globals()];
-        let r1 = sone.cortex.forward_raw(&mut BeatWorkspace::default(), &a, &b, &g);
+        let r1 = sone
+            .cortex
+            .forward_raw(&mut BeatWorkspace::default(), &a, &b, &g);
         let r2 = solo_cortex.forward_raw(&mut BeatWorkspace::default(), &a, &b, &g);
         assert_eq!(r1, r2);
     }

@@ -11,7 +11,9 @@ use sone_core::{AlignPairs, BeatTable, Deck, Points, Recipe, Segment, Shape, Spe
 
 use crate::{
     keys,
-    lanes::{SNEAK_FLOOR, at_one, cut_in, echo, fade_to_cut, hold_cut, lin_fade, reverb, voice_out},
+    lanes::{
+        SNEAK_FLOOR, at_one, cut_in, echo, fade_to_cut, hold_cut, lin_fade, reverb, voice_out,
+    },
     tempo::{self, Lock, TempoFit},
     tts::{self, TtsBars},
     view::{self, F_DRUMS, F_HATS, F_MIX, F_OTHER, Opening, Song},
@@ -40,7 +42,17 @@ pub struct PlanOptions {
 
 impl Default for PlanOptions {
     fn default() -> Self {
-        Self { id: "plan".into(), max_stretch_pct: 4.0, lead_bars: 8.0, tts_seconds: None, window: None, clip_before: 14.0, clip_after: 12.0, force: None, no_voice_over_beat: false }
+        Self {
+            id: "plan".into(),
+            max_stretch_pct: 4.0,
+            lead_bars: 8.0,
+            tts_seconds: None,
+            window: None,
+            clip_before: 14.0,
+            clip_after: 12.0,
+            force: None,
+            no_voice_over_beat: false,
+        }
     }
 }
 
@@ -136,7 +148,9 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
 
     // The tempo each song has where the transition happens: some songs change it on the way (a half-time
     // outro, a slower intro), and their average says nothing about that part.
-    let bpm_a = sa.local_bpm(sa.full_end_bar().saturating_sub(16), sa.full_end_bar()).unwrap_or(a.bpm);
+    let bpm_a = sa
+        .local_bpm(sa.full_end_bar().saturating_sub(16), sa.full_end_bar())
+        .unwrap_or(a.bpm);
     let b_from_bar = sb.arrival_bar().unwrap_or(0);
     let bpm_b = sb.local_bpm(b_from_bar, b_from_bar + 16).unwrap_or(b.bpm);
     let fit = tempo::fit(bpm_a, bpm_b, opt.max_stretch_pct);
@@ -153,7 +167,11 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
     // Without a common beat there is no transition the owner accepts ("only vocals and then a hard cut
     // to the new song ... this ain't one"): such a pair is not planned, the queue has to choose another song.
     if opt.force.is_none() && !fit.beat_on_beat() {
-        bail!("{} and {} do not share a beat ({bpm_a:.1} against {bpm_b:.1} BPM): no transition", a.id, b.id);
+        bail!(
+            "{} and {} do not share a beat ({bpm_a:.1} against {bpm_b:.1} BPM): no transition",
+            a.id,
+            b.id
+        );
     }
     if opt.force.is_none() && opening == Opening::NoBeat {
         bail!("song {} has no beat to take over with", b.id);
@@ -163,7 +181,10 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
     let half_double = fit.bpb_a != fit.bpb_b;
     // B sings clearly early on: its voice alone can ride on A's beat (the owner asked for this "vocal
     // overlay" where B's beat sneaking in did not fit, x19, x26, x29).
-    let overlay = !opt.no_voice_over_beat && sb.voice_bar().is_some_and(|v| v < 24 && sb.level(v, view::F_VOCALS) >= sb.typical(view::F_VOCALS) - 10.0);
+    let overlay = !opt.no_voice_over_beat
+        && sb.voice_bar().is_some_and(|v| {
+            v < 24 && sb.level(v, view::F_VOCALS) >= sb.typical(view::F_VOCALS) - 10.0
+        });
     let recipe = opt.force.unwrap_or(match (fit.beat_on_beat(), clash, opening) {
         (false, _, _) | (_, _, Opening::NoBeat) => Recipe::Gap,
         (true, _, Opening::VoiceFirst { .. }) if !opt.no_voice_over_beat => Recipe::VoiceOverBeat,
@@ -188,7 +209,9 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
     let bar_s = 60.0 / bpm_a * bpb_a as f64;
     let mut lead = opt.lead_bars;
     // Room for the DJ's line: whole pairs of bars before song B's voice.
-    let talk = opt.tts_seconds.map_or(0.0, |s| tts::bars_for(s, bar_s).min(8.0));
+    let talk = opt
+        .tts_seconds
+        .map_or(0.0, |s| tts::bars_for(s, bar_s).min(8.0));
 
     // ── Song B: which of its bars sits on the one, and what plays before it ──
     let b_side = b_side(&sb, recipe, opening, lead, bpb_b, clash, &mut notes);
@@ -205,19 +228,26 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             b_side.one += (k * bpb_b as f64) as i64;
             b_side.voice_u = Some(v - k);
             b_moved = true;
-            notes.push(format!("song B's one moves {k} bar(s) on, so that its voice starts on the one"));
+            notes.push(format!(
+                "song B's one moves {k} bar(s) on, so that its voice starts on the one"
+            ));
         }
     }
     if b_side.from_u > -lead + 0.5 && recipe != Recipe::Gap {
         // B has less before its one than the blend is long.
         lead = (-b_side.from_u).max(2.0);
-        notes.push(format!("song B has only {lead} bars before its one, the blend is that long"));
+        notes.push(format!(
+            "song B has only {lead} bars before its one, the blend is that long"
+        ));
         confidence *= 0.9;
     }
     if recipe == Recipe::Sneak && opt.window.is_none() {
         let fe = sa.snap_to_phrase(sa.full_end_bar());
         let want_fade = (lead * bpb_a as f64 / 4.0).ceil() as usize;
-        if let Some(last_gap) = (fe.saturating_sub(want_fade)..fe).rev().find(|&k| !sa.carries(k)) {
+        if let Some(last_gap) = (fe.saturating_sub(want_fade)..fe)
+            .rev()
+            .find(|&k| !sa.carries(k))
+        {
             let clean_after = fe.saturating_sub(last_gap + 1);
             if clean_after >= 4 && !is_rising_buildup(&sa, fe) {
                 let shrunk = ((clean_after / 2) * 2).max(4) as f64 * 4.0 / bpb_a as f64;
@@ -237,8 +267,14 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
     if !b_side.voice_on_line {
         confidence *= 0.9;
     }
-    let ra = Ruler { one: a_side.one, bpb: bpb_a };
-    let rb = Ruler { one: b_side.one, bpb: bpb_b };
+    let ra = Ruler {
+        one: a_side.one,
+        bpb: bpb_a,
+    };
+    let rb = Ruler {
+        one: b_side.one,
+        bpb: bpb_b,
+    };
 
     // ── Lanes ──
     let mut first_event;
@@ -266,7 +302,13 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             let (exit, ended) = a_side.exit.unwrap_or((bed, false));
             a_lanes.insert(Stem::Vocals, voice_out(start, exit, ended));
             // The echo repeats once a beat of the song (half a ruler beat when A is counted at half its felt tempo).
-            a_sends.push(echo(Stem::Vocals, exit - 0.5, exit, if bpb_a == 2 { 0.5 } else { 1.0 }, 0.7));
+            a_sends.push(echo(
+                Stem::Vocals,
+                exit - 0.5,
+                exit,
+                if bpb_a == 2 { 0.5 } else { 1.0 },
+                0.7,
+            ));
             a_lanes.insert(Stem::Drums, hold_cut(start, 0.0, 1.0));
             a_lanes.insert(Stem::Bass, hold_cut(start, 0.0, 1.0));
             if clash {
@@ -282,12 +324,25 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
                     if !clash {
                         a_lanes.insert(Stem::Other, lin_fade(start, bed, (q + 2.0).min(-1.0), 1.0));
                     }
-                    b_lanes.insert(Stem::Other, vec![[b_from, 0.0], [q, 0.0], [(q + 4.0).min(-1.0), 1.0]]);
-                    steps.push(step(q, "B's Stimme ist fertig, B's Melodie blendet langsam ein."));
+                    b_lanes.insert(
+                        Stem::Other,
+                        vec![[b_from, 0.0], [q, 0.0], [(q + 4.0).min(-1.0), 1.0]],
+                    );
+                    steps.push(step(
+                        q,
+                        "B's Stimme ist fertig, B's Melodie blendet langsam ein.",
+                    ));
                 }
                 _ => {
                     if !clash {
-                        a_lanes.insert(Stem::Other, if key_distance == 0 { hold_cut(start, 0.0, 1.0) } else { lin_fade(start, bed, 0.0, 1.0) });
+                        a_lanes.insert(
+                            Stem::Other,
+                            if key_distance == 0 {
+                                hold_cut(start, 0.0, 1.0)
+                            } else {
+                                lin_fade(start, bed, 0.0, 1.0)
+                            },
+                        );
                     }
                     b_lanes.insert(Stem::Other, at_one(b_from, 0.0, 2.0));
                 }
@@ -298,7 +353,13 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             // not in the middle of the word it would actually fit", x28): see `b_voice_entry`. A's voice must be
             // gone first, unless it rings out at the end of its line (x25).
             let a_gone = if ended { exit - PICKUP_BARS } else { exit };
-            let entry = b_voice_entry(&sb, &rb, b_from, b_voice.filter(|_| b_side.voice_on_line), a_gone);
+            let entry = b_voice_entry(
+                &sb,
+                &rb,
+                b_from,
+                b_voice.filter(|_| b_side.voice_on_line),
+                a_gone,
+            );
             if (entry - b_from).abs() > 1e-6 {
                 notes.push(format!("song B is singing where the blend starts; its voice comes in at {entry:+.2} (a line or a breath)"));
             }
@@ -312,13 +373,23 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             b_lanes.insert(Stem::Drums, cut_in(b_from, 0.0));
             b_lanes.insert(Stem::Bass, cut_in(b_from, 0.0));
             if talk > 0.0 {
-                tts_slot = Some(TtsBars { from_u: bed, post_u: -lead, over: "A's Beat, niemand singt".into() });
-                steps.push(step(bed, "A's Gesang endet. A's Beat läuft weiter, hier spricht der DJ."));
+                tts_slot = Some(TtsBars {
+                    from_u: bed,
+                    post_u: -lead,
+                    over: "A's Beat, niemand singt".into(),
+                });
+                steps.push(step(
+                    bed,
+                    "A's Gesang endet. A's Beat läuft weiter, hier spricht der DJ.",
+                ));
                 steps.push(step(-lead, "B's Stimme setzt ein."));
             } else {
                 steps.push(step(bed, "A's Gesang endet am Zeilenende (Echo). A's Drums und Bass laufen voll weiter. B's Stimme setzt direkt ein."));
             }
-            steps.push(step(0.0, "Die Eins: B's Beat, Bass und Melodie setzen ein, A endet hart."));
+            steps.push(step(
+                0.0,
+                "Die Eins: B's Beat, Bass und Melodie setzen ein, A endet hart.",
+            ));
         }
         Recipe::Sneak => {
             technique = "B's Beat schleicht sich unter A";
@@ -327,8 +398,19 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             first_event = -lead;
             let start = clip0(first_event);
             let tease = tease_gain(&sa, &sb, &ra, &rb);
-            b_lanes.insert(Stem::Drums, vec![[-lead, 0.0], [-lead + 1.0, 0.9 * tease.min(1.2)], [swap - 0.03, tease], [swap, 1.0]]);
-            b_hpf.insert(Stem::Drums, vec![[-lead, 500.0], [swap - 0.05, 220.0], [swap, 20.0]]);
+            b_lanes.insert(
+                Stem::Drums,
+                vec![
+                    [-lead, 0.0],
+                    [-lead + 1.0, 0.9 * tease.min(1.2)],
+                    [swap - 0.03, tease],
+                    [swap, 1.0],
+                ],
+            );
+            b_hpf.insert(
+                Stem::Drums,
+                vec![[-lead, 500.0], [swap - 0.05, 220.0], [swap, 20.0]],
+            );
             // B's bass waits for the one: A's bass stays at half level until then (one bass at a time),
             // and before the one only B's drums meet A, so clashing keys do not matter either.
             b_lanes.insert(Stem::Bass, cut_in(b_from, 0.0));
@@ -340,13 +422,12 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             let mut voice_at = if a_instrumental_bed {
                 let earliest_16 = (rb.beat_of(swap).max(0.0).floor() as usize) * 4;
                 let one_16 = (rb.one.max(0) as usize) * 4;
-                let pre_line = sb
-                    .t
-                    .line_starts
-                    .iter()
-                    .copied()
-                    .find(|&s| s >= earliest_16.saturating_sub(4) && s + 4 <= one_16)
-                    .map(|s| rb.u_of_line_start(s).max(swap));
+                let pre_line =
+                    sb.t.line_starts
+                        .iter()
+                        .copied()
+                        .find(|&s| s >= earliest_16.saturating_sub(4) && s + 4 <= one_16)
+                        .map(|s| rb.u_of_line_start(s).max(swap));
                 pre_line.unwrap_or_else(|| match b_voice {
                     Some(v) if v >= -PICKUP_BARS => v,
                     Some(v) => v.max(0.0),
@@ -366,7 +447,11 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
                     voice_at = voice_at.min(0.0);
                 } else {
                     let next_bar = (exit + 0.1).ceil();
-                    voice_at = sb.line_start_from(rb.beat_of(exit + 0.1).ceil().max(0.0) as usize).map(|s| rb.u_of_line_start(s)).filter(|&u| u <= next_bar).unwrap_or(next_bar);
+                    voice_at = sb
+                        .line_start_from(rb.beat_of(exit + 0.1).ceil().max(0.0) as usize)
+                        .map(|s| rb.u_of_line_start(s))
+                        .filter(|&u| u <= next_bar)
+                        .unwrap_or(next_bar);
                 }
             }
             b_lanes.insert(Stem::Vocals, cut_in(b_from, voice_at));
@@ -376,7 +461,16 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             a_lanes.insert(Stem::Drums, fade_to_cut(start, fade_from, 0.0, SNEAK_FLOOR));
             a_lanes.insert(Stem::Bass, fade_to_cut(start, fade_from, 0.0, SNEAK_FLOOR));
             if voice_at < -0.5 {
-                a_lanes.insert(Stem::Other, vec![[start, 1.0], [fade_from, 1.0], [voice_at, 0.28], [-0.015, 0.22], [0.0, 0.0]]);
+                a_lanes.insert(
+                    Stem::Other,
+                    vec![
+                        [start, 1.0],
+                        [fade_from, 1.0],
+                        [voice_at, 0.28],
+                        [-0.015, 0.22],
+                        [0.0, 0.0],
+                    ],
+                );
             } else {
                 a_lanes.insert(Stem::Other, fade_to_cut(start, fade_from, 0.0, SNEAK_FLOOR));
             }
@@ -392,15 +486,28 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             a_until = (exit + 0.1).max(0.0);
             last_event = voice_at;
             if talk > 0.0 {
-                tts_slot = Some(TtsBars { from_u: -talk, post_u: 0.0, over: "B's Beat, niemand singt".into() });
+                tts_slot = Some(TtsBars {
+                    from_u: -talk,
+                    post_u: 0.0,
+                    over: "B's Beat, niemand singt".into(),
+                });
             }
-            steps.push(step(-lead, "B's Drums kommen leise dazu – nur die Höhen, ohne Kick."));
+            steps.push(step(
+                -lead,
+                "B's Drums kommen leise dazu – nur die Höhen, ohne Kick.",
+            ));
             steps.push(step(fade_from, "A's Drums, Bass und Melodie gehen linear auf die Hälfte zurück, bis genau zur Eins."));
-            steps.push(step(swap, "B's Kick setzt ein; B's Bass wartet auf die Eins."));
+            steps.push(step(
+                swap,
+                "B's Kick setzt ein; B's Bass wartet auf die Eins.",
+            ));
             if talk > 0.0 {
                 steps.push(step(-talk, "A's Gesang ist fertig, hier spricht der DJ."));
             }
-            steps.push(step(0.0, "Die Eins: A endet hart. B's Bass, Melodie und Gesang beginnen hier."));
+            steps.push(step(
+                0.0,
+                "Die Eins: A endet hart. B's Bass, Melodie und Gesang beginnen hier.",
+            ));
         }
         Recipe::OutroUnderIntro => {
             technique = "A's Beat unter dem Intro von B";
@@ -411,51 +518,134 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
                 a_lanes.insert(Stem::Vocals, voice_out(start, exit, ended));
                 a_sends.push(echo(Stem::Vocals, exit - 0.5, exit, 1.0, 0.7));
             } else {
-                a_lanes.insert(Stem::Vocals, vec![[start, 1.0], [-lead, 1.0], [-lead + 0.1, 0.0]]);
+                a_lanes.insert(
+                    Stem::Vocals,
+                    vec![[start, 1.0], [-lead, 1.0], [-lead + 0.1, 0.0]],
+                );
             }
             a_lanes.insert(Stem::Drums, hold_cut(start, 0.0, 1.0));
             a_lanes.insert(Stem::Bass, hold_cut(start, 0.0, 1.0));
-            a_lanes.insert(Stem::Other, vec![[start, 1.0], [-lead, 1.0], [-lead * 0.375, 0.3], [-0.015, 0.1], [0.0, 0.0]]);
-            a_hpf.insert(Stem::Drums, vec![[-2.0, 20.0], [-1.0, 140.0], [-0.05, 800.0]]);
-            b_lanes.insert(Stem::Other, vec![[b_from, 0.0], [(b_from + lead * 0.75).min(-1.0), 1.0]]);
+            a_lanes.insert(
+                Stem::Other,
+                vec![
+                    [start, 1.0],
+                    [-lead, 1.0],
+                    [-lead * 0.375, 0.3],
+                    [-0.015, 0.1],
+                    [0.0, 0.0],
+                ],
+            );
+            a_hpf.insert(
+                Stem::Drums,
+                vec![[-2.0, 20.0], [-1.0, 140.0], [-0.05, 800.0]],
+            );
+            b_lanes.insert(
+                Stem::Other,
+                vec![[b_from, 0.0], [(b_from + lead * 0.75).min(-1.0), 1.0]],
+            );
             // A line of B that begins before the one comes in whole, up to a bar early (b10: "it's in the
             // middle of the singer saying a word"), not cut at a quarter bar before the one.
-            b_lanes.insert(Stem::Vocals, cut_in(b_from, b_voice.unwrap_or(0.0).max(-PICKUP_BARS).max(b_from)));
+            b_lanes.insert(
+                Stem::Vocals,
+                cut_in(b_from, b_voice.unwrap_or(0.0).max(-PICKUP_BARS).max(b_from)),
+            );
             // Where B's one was moved onto its voice, B's beat may already have started: it waits for the one.
-            b_lanes.insert(Stem::Drums, if b_moved { cut_in(b_from, 0.0) } else { vec![[b_from, 1.0]] });
-            b_lanes.insert(Stem::Bass, if b_moved { cut_in(b_from, 0.0) } else { vec![[b_from, 1.0]] });
+            b_lanes.insert(
+                Stem::Drums,
+                if b_moved {
+                    cut_in(b_from, 0.0)
+                } else {
+                    vec![[b_from, 1.0]]
+                },
+            );
+            b_lanes.insert(
+                Stem::Bass,
+                if b_moved {
+                    cut_in(b_from, 0.0)
+                } else {
+                    vec![[b_from, 1.0]]
+                },
+            );
             if talk > 0.0 {
-                tts_slot = Some(TtsBars { from_u: -talk.min(lead), post_u: 0.0, over: "A's Beat und B's Intro, niemand singt".into() });
+                tts_slot = Some(TtsBars {
+                    from_u: -talk.min(lead),
+                    post_u: 0.0,
+                    over: "A's Beat und B's Intro, niemand singt".into(),
+                });
             }
             steps.push(step(-lead, "A's Gesang ist vorbei, A's Beat läuft weiter. B's Melodie beginnt langsam einzublenden."));
             steps.push(step(-2.0, "A's Drums werden hochgefiltert."));
-            steps.push(step(0.0, "Die Eins: B's Beat, Bass und Stimme setzen ein, A endet hart."));
+            steps.push(step(
+                0.0,
+                "Die Eins: B's Beat, Bass und Stimme setzen ein, A endet hart.",
+            ));
         }
         Recipe::Gap => {
             technique = "Tempo-Sprung: Hook allein im Hall, B auf der Eins";
             let solo = if talk > 0.0 { talk.max(2.0) } else { 2.0 };
             first_event = -solo;
             let start = clip0(first_event);
-            a_lanes.insert(Stem::Drums, vec![[start, 1.0], [-solo, 1.0], [-solo + 1.0, 0.0]]);
-            a_lanes.insert(Stem::Bass, vec![[start, 1.0], [-solo, 1.0], [-solo + 1.0, 0.0]]);
+            a_lanes.insert(
+                Stem::Drums,
+                vec![[start, 1.0], [-solo, 1.0], [-solo + 1.0, 0.0]],
+            );
+            a_lanes.insert(
+                Stem::Bass,
+                vec![[start, 1.0], [-solo, 1.0], [-solo + 1.0, 0.0]],
+            );
             // A's hook carries the bars alone; where A's voice is too quiet to carry them, its melody stays
             // with it until the last beat.
-            let voice_carries = mean_db(&sa, &ra, -solo, 0.0, view::F_VOCALS) > mean_db(&sa, &ra, -solo - 4.0, -solo, F_MIX) - 10.0;
-            a_lanes.insert(Stem::Other, if voice_carries { vec![[start, 1.0], [-solo, 1.0], [-0.25, 0.0]] } else { vec![[start, 1.0], [-0.5, 1.0], [-0.25, 0.0]] });
+            let voice_carries = mean_db(&sa, &ra, -solo, 0.0, view::F_VOCALS)
+                > mean_db(&sa, &ra, -solo - 4.0, -solo, F_MIX) - 10.0;
+            a_lanes.insert(
+                Stem::Other,
+                if voice_carries {
+                    vec![[start, 1.0], [-solo, 1.0], [-0.25, 0.0]]
+                } else {
+                    vec![[start, 1.0], [-0.5, 1.0], [-0.25, 0.0]]
+                },
+            );
             if talk > 0.0 {
                 let (exit, ended) = a_side.exit.unwrap_or((-talk, false));
                 a_lanes.insert(Stem::Vocals, voice_out(start, exit, ended));
-                a_sends.push(reverb(Stem::Vocals, vec![[exit - 1.0, 0.0], [exit, 1.0], [exit + 0.1, 0.0]], 0.6));
-                tts_slot = Some(TtsBars { from_u: -talk, post_u: 0.0, over: "A's Hall, niemand singt".into() });
+                a_sends.push(reverb(
+                    Stem::Vocals,
+                    vec![[exit - 1.0, 0.0], [exit, 1.0], [exit + 0.1, 0.0]],
+                    0.6,
+                ));
+                tts_slot = Some(TtsBars {
+                    from_u: -talk,
+                    post_u: 0.0,
+                    over: "A's Hall, niemand singt".into(),
+                });
                 a_until = 0.0;
             } else {
                 a_lanes.insert(Stem::Vocals, vec![[start, 1.0], [0.0, 1.0], [1.0, 0.0]]);
-                a_sends.push(reverb(Stem::Vocals, vec![[-solo, 0.0], [-solo / 2.0, 0.6], [0.0, 1.0], [0.6, 0.5], [1.0, 0.0]], 0.6));
+                a_sends.push(reverb(
+                    Stem::Vocals,
+                    vec![
+                        [-solo, 0.0],
+                        [-solo / 2.0, 0.6],
+                        [0.0, 1.0],
+                        [0.6, 0.5],
+                        [1.0, 0.0],
+                    ],
+                    0.6,
+                ));
                 // An echo that ticks in B's tempo counts B in.
-                let beats = if fit.lock == Lock::None { 1.0 } else { bpb_a as f64 / bpb_b as f64 };
+                let beats = if fit.lock == Lock::None {
+                    1.0
+                } else {
+                    bpb_a as f64 / bpb_b as f64
+                };
                 let two_b_beats = 2.0 / bpb_b as f64;
                 let mut e = echo(Stem::Vocals, -two_b_beats, 0.0, beats, 0.7);
-                e.send = vec![[-two_b_beats - 0.01, 0.0], [-two_b_beats, 1.0], [-0.02, 1.0], [0.0, 0.0]];
+                e.send = vec![
+                    [-two_b_beats - 0.01, 0.0],
+                    [-two_b_beats, 1.0],
+                    [-0.02, 1.0],
+                    [0.0, 0.0],
+                ];
                 e.feedback = 0.5;
                 e.hp = 500.0;
                 e.lp = 5000.0;
@@ -471,13 +661,23 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             b_lanes.insert(Stem::Other, at_one(0.0, 0.0, melody_at));
             last_event = melody_at;
             steps.push(step(-solo, "A's Drums und Bass blenden linear aus, A's Melodie kurz danach. Der Hall auf A's Stimme wächst."));
-            steps.push(step(0.0, "Die Eins: B's Drums und Bass setzen hart ein. A's Stimme klingt im Hall aus."));
-            steps.push(step(melody_at, "B's Melodie ist voll da, ab hier nur noch B."));
+            steps.push(step(
+                0.0,
+                "Die Eins: B's Drums und Bass setzen hart ein. A's Stimme klingt im Hall aus.",
+            ));
+            steps.push(step(
+                melody_at,
+                "B's Melodie ist voll da, ab hier nur noch B.",
+            ));
         }
     }
     steps.sort_by(|x, y| x.u.total_cmp(&y.u));
     // The transition ends where the last fader comes to rest.
-    let rest = a_lanes.values().chain(b_lanes.values()).flat_map(|l| l.iter().map(|p| p[0])).fold(f64::MIN, f64::max);
+    let rest = a_lanes
+        .values()
+        .chain(b_lanes.values())
+        .flat_map(|l| l.iter().map(|p| p[0]))
+        .fold(f64::MIN, f64::max);
     last_event = last_event.max(rest.min(16.0));
 
     // ── Beds must not have holes: a song's own break bar is replaced by another bar of the phrase ──
@@ -486,7 +686,16 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
         Recipe::Gap => a_until,
         _ => 0.0,
     };
-    let a_segments = bed_segments(&sa, &ra, clip[0], first_event.min(-lead), a_bed_until, recipe != Recipe::Gap, &mut notes, "A");
+    let a_segments = bed_segments(
+        &sa,
+        &ra,
+        clip[0],
+        first_event.min(-lead),
+        a_bed_until,
+        recipe != Recipe::Gap,
+        &mut notes,
+        "A",
+    );
     let b_segments = if b_side.segments.is_empty() && recipe == Recipe::Sneak {
         bed_segments(&sb, &rb, b_from, b_from, 0.0, true, &mut notes, "B")
     } else if recipe == Recipe::Sneak {
@@ -502,9 +711,20 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
     let lift = f64::from((a_level - b_level - 1.0).clamp(0.0, 3.0));
     // The lift is gone again before the clip ends: after it the song plays as it is.
     let lift_until = last_event.max(0.0) + 1.0;
-    let b_gain: Points = if lift > 0.4 { vec![[b_from, lift], [lift_until, lift], [(clip[1] - 0.5).max(lift_until + 1.0), 0.0]] } else { Vec::new() };
+    let b_gain: Points = if lift > 0.4 {
+        vec![
+            [b_from, lift],
+            [lift_until, lift],
+            [(clip[1] - 0.5).max(lift_until + 1.0), 0.0],
+        ]
+    } else {
+        Vec::new()
+    };
     if lift > 0.4 {
-        notes.push(format!("song B lands {:.1} dB below A's bed, lifted by {lift:.1} dB", a_level - b_level));
+        notes.push(format!(
+            "song B lands {:.1} dB below A's bed, lifted by {lift:.1} dB",
+            a_level - b_level
+        ));
     }
 
     // ── Where the beats of both songs are compared ──
@@ -558,7 +778,9 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
             anchor_bar: b_anchor.0,
             anchor_u: b_anchor.1,
             beat_shift: 0,
-            fit_bars: b_side.fit_bars.map(|f| sb.steady_tempo_run(f[0], FIT_BARS, true, bpm_b)),
+            fit_bars: b_side
+                .fit_bars
+                .map(|f| sb.steady_tempo_run(f[0], FIT_BARS, true, bpm_b)),
             beats_per_bar: fit.bpb_b,
             tempo_bpm: None,
             until: None,
@@ -584,18 +806,36 @@ pub fn plan(a: &BeatTable, b: &BeatTable, opt: &PlanOptions) -> Result<Plan> {
         steps,
         fx: serde_json::Value::Array(Vec::new()),
     };
-    Ok(Plan { spec, recipe, fit, key_distance, confidence: confidence.clamp(0.0, 1.0), a_one_beat: a_side.one, b_one_beat: b_side.one, bar_s, one_s, tts: tts_slot, notes })
+    Ok(Plan {
+        spec,
+        recipe,
+        fit,
+        key_distance,
+        confidence: confidence.clamp(0.0, 1.0),
+        a_one_beat: a_side.one,
+        b_one_beat: b_side.one,
+        bar_s,
+        one_s,
+        tts: tts_slot,
+        notes,
+    })
 }
 
 fn step(u: f64, text: &str) -> Step {
-    Step { u, text: text.to_owned() }
+    Step {
+        u,
+        text: text.to_owned(),
+    }
 }
 
 /// The bar of the analysis the spec hangs on: the last one at or before the one that exists
 /// in the song, and where it sits on the ruler.
 fn anchor(s: &Song<'_>, one: i64, bpb: i64) -> (usize, f64) {
     let n = s.bars();
-    let bar = (0..n).rev().find(|&k| s.bar_beat(k) as i64 <= one).unwrap_or(0);
+    let bar = (0..n)
+        .rev()
+        .find(|&k| s.bar_beat(k) as i64 <= one)
+        .unwrap_or(0);
     (bar, (s.bar_beat(bar) as i64 - one) as f64 / bpb as f64)
 }
 
@@ -630,7 +870,17 @@ fn voice_quiet_from(sb: &Song<'_>, rb: &Ruler, from_u: f64) -> Option<f64> {
     (quiet_beats >= 2 * rb.bpb).then(|| ((last_sung + 1 - one) as f64 / rb.bpb as f64).ceil())
 }
 
-fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: bool, opt: &PlanOptions, notes: &mut Vec<String>) -> Result<ASide> {
+#[allow(clippy::too_many_arguments)]
+fn a_side(
+    sa: &Song<'_>,
+    recipe: Recipe,
+    lead: f64,
+    talk: f64,
+    bpb: i64,
+    clash: bool,
+    opt: &PlanOptions,
+    notes: &mut Vec<String>,
+) -> Result<ASide> {
     let t = sa.t;
     // A's beat has to carry the bed, so the bed ends with the beat; when B brings its own beat the
     // song may play to where its content ends.
@@ -639,7 +889,14 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
         Recipe::Sneak | Recipe::Gap => sa.content_end_bar().max(sa.beat_end_bar()),
     };
     let end_beat = sa.bar_beat(end_bar) as i64;
-    let lead_beats = ((lead + if recipe == Recipe::VoiceOverBeat { talk } else { 0.0 }) * bpb as f64).round() as i64;
+    let lead_beats = ((lead
+        + if recipe == Recipe::VoiceOverBeat {
+            talk
+        } else {
+            0.0
+        })
+        * bpb as f64)
+        .round() as i64;
     let in_window = |one: i64| match opt.window {
         Some((t0, t1)) => {
             let first = beat_time(t, (one - lead_beats) as f64);
@@ -650,11 +907,20 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
     };
     // Bar starts that may carry the one.
     let bar_starts: Vec<i64> = (0..sa.bars() + 64).map(|k| sa.bar_beat(k) as i64).collect();
-    let next_bar_start = |beat: f64| bar_starts.iter().copied().find(|&b| b as f64 >= beat - 0.26);
+    let next_bar_start = |beat: f64| {
+        bar_starts
+            .iter()
+            .copied()
+            .find(|&b| b as f64 >= beat - 0.26)
+    };
 
     let one = match recipe {
         Recipe::VoiceOverBeat | Recipe::OutroUnderIntro if opt.window.is_none() => {
-            let gaps: Vec<f64> = if recipe == Recipe::VoiceOverBeat { vec![lead + talk] } else { vec![lead, (lead / 2.0).max(2.0)] };
+            let gaps: Vec<f64> = if recipe == Recipe::VoiceOverBeat {
+                vec![lead + talk]
+            } else {
+                vec![lead, (lead / 2.0).max(2.0)]
+            };
             if let Some(c) = exit_and_one(sa, &gaps, bpb) {
                 let r = Ruler { one: c.one, bpb };
                 notes.push(format!(
@@ -664,10 +930,16 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
                     beat_time(t, c.one as f64),
                     c.past_end
                 ));
-                return Ok(ASide { one: c.one, exit: Some((r.u_of_beat(c.exit_beat), c.kind != "bar line")) });
+                return Ok(ASide {
+                    one: c.one,
+                    exit: Some((r.u_of_beat(c.exit_beat), c.kind != "bar line")),
+                });
             }
             notes.push("song A has nowhere for its voice to leave; it ends on its last bar".into());
-            return Ok(ASide { one: sa.bar_beat(sa.snap_to_phrase(sa.full_end_bar())) as i64, exit: None });
+            return Ok(ASide {
+                one: sa.bar_beat(sa.snap_to_phrase(sa.full_end_bar())) as i64,
+                exit: None,
+            });
         }
         Recipe::VoiceOverBeat | Recipe::OutroUnderIntro => {
             // A's voice leaves on the end of a line, then A's beat carries alone for `lead` bars.
@@ -675,27 +947,48 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
             let mut best: Option<(i64, usize)> = None;
             for &s in &t.line_ends {
                 let line_over = (s + 1) as f64 / 4.0;
-                let Some(bed) = next_bar_start(line_over) else { continue };
+                let Some(bed) = next_bar_start(line_over) else {
+                    continue;
+                };
                 let one = bed + lead_beats;
                 if !in_window(one) {
                     continue;
                 }
                 // Offline the song plays as long as it can: the one lies within its last bars
                 // (the bed may run up to two bars past the beat, those are replayed). Live anything in the window is fine.
-                let fits = opt.window.is_some() || (one <= end_beat + 2 * bpb && one >= end_beat - 8 * bpb);
-                if fits && best.is_none_or(|(o, _)| if opt.window.is_some() { one < o } else { one > o }) {
+                let fits = opt.window.is_some()
+                    || (one <= end_beat + 2 * bpb && one >= end_beat - 8 * bpb);
+                if fits
+                    && best.is_none_or(|(o, _)| {
+                        if opt.window.is_some() {
+                            one < o
+                        } else {
+                            one > o
+                        }
+                    })
+                {
                     best = Some((one, s));
                 }
             }
             match best {
                 Some((one, s)) => {
                     let r = Ruler { one, bpb };
-                    notes.push(format!("song A's voice leaves on the line end at {:.2} s, the one is at {:.2} s", beat_time(t, (s + 1) as f64 / 4.0), beat_time(t, one as f64)));
-                    return Ok(ASide { one, exit: Some((r.u_of_line_end(s), true)) });
+                    notes.push(format!(
+                        "song A's voice leaves on the line end at {:.2} s, the one is at {:.2} s",
+                        beat_time(t, (s + 1) as f64 / 4.0),
+                        beat_time(t, one as f64)
+                    ));
+                    return Ok(ASide {
+                        one,
+                        exit: Some((r.u_of_line_end(s), true)),
+                    });
                 }
                 None if !sung_late && opt.window.is_none() => {
                     notes.push("song A ends without voice, its last bars are the bed".into());
-                    return Ok(ASide { one: end_beat, exit: None });
+                    return Ok(ASide {
+                        one: end_beat,
+                        exit: None,
+                    });
                 }
                 None => {
                     // No line end where it is needed: leave on a bar line, the bed is replayed if the song is over.
@@ -703,43 +996,57 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
                         Some(_) => bar_starts.iter().copied().find(|&b| in_window(b)),
                         None => Some(end_beat),
                     };
-                    let Some(one) = one else { bail!("no bar line for the one in the window") };
+                    let Some(one) = one else {
+                        bail!("no bar line for the one in the window")
+                    };
                     notes.push("song A has no line end where the voice has to leave, it leaves on the bar line".into());
-                    return Ok(ASide { one, exit: Some((-(lead + talk), false)) });
+                    return Ok(ASide {
+                        one,
+                        exit: Some((-(lead + talk), false)),
+                    });
                 }
             }
         }
         Recipe::Sneak => match opt.window {
-            Some(_) => bar_starts.iter().copied().filter(|&b| in_window(b)).find(|&b| sa.is_phrase_start(sa.t.bar_of(b.max(0) as usize), 4)).or_else(|| bar_starts.iter().copied().find(|&b| in_window(b))),
+            Some(_) => bar_starts
+                .iter()
+                .copied()
+                .filter(|&b| in_window(b))
+                .find(|&b| sa.is_phrase_start(sa.t.bar_of(b.max(0) as usize), 4))
+                .or_else(|| bar_starts.iter().copied().find(|&b| in_window(b))),
             // Where A's own beat is over, on its phrase: A's beat fades over its last full bars. When A
             // breaks down within those bars and comes back, the one comes before the break; replaying earlier
             // bars over it is heard as a cut (the owner, x30: "there's a cut in A at -8").
             None => {
                 let mut one = sa.snap_to_phrase(sa.full_end_bar());
                 let fade = (lead * bpb as f64 / 4.0).ceil() as usize;
-                if let Some(last_gap) = (one.saturating_sub(fade)..one).rev().find(|&k| !sa.carries(k)) {
+                if let Some(last_gap) = (one.saturating_sub(fade)..one)
+                    .rev()
+                    .find(|&k| !sa.carries(k))
+                {
                     let clean_after = one.saturating_sub(last_gap + 1);
-                    if clean_after < 4 || is_rising_buildup(sa, one) {
-                        if let Some(first_gap) = (one.saturating_sub(fade)..one).find(|&k| !sa.carries(k)) {
-                            if first_gap >= 16 {
-                                let mut cand = sa.snap_to_phrase(first_gap);
-                                if (cand.saturating_sub(fade)..cand).any(|k| !sa.carries(k)) {
-                                    cand = first_gap;
-                                }
-                                if is_rising_buildup(sa, cand) && first_gap >= 20 {
-                                    cand = sa.snap_to_phrase(first_gap.saturating_sub(2));
-                                }
-                                if !is_rising_buildup(sa, cand) {
-                                    one = cand;
-                                }
-                            }
+                    if (clean_after < 4 || is_rising_buildup(sa, one))
+                        && let Some(first_gap) =
+                            (one.saturating_sub(fade)..one).find(|&k| !sa.carries(k))
+                        && first_gap >= 16
+                    {
+                        let mut cand = sa.snap_to_phrase(first_gap);
+                        if (cand.saturating_sub(fade)..cand).any(|k| !sa.carries(k)) {
+                            cand = first_gap;
+                        }
+                        if is_rising_buildup(sa, cand) && first_gap >= 20 {
+                            cand = sa.snap_to_phrase(first_gap.saturating_sub(2));
+                        }
+                        if !is_rising_buildup(sa, cand) {
+                            one = cand;
                         }
                     }
                 }
-                if is_rising_buildup(sa, one) {
-                    if let Some(after) = (one + 4..=sa.bars()).find(|&k| sa.is_phrase_start(k, 4) && !is_rising_buildup(sa, k)) {
-                        one = after;
-                    }
+                if is_rising_buildup(sa, one)
+                    && let Some(after) = (one + 4..=sa.bars())
+                        .find(|&k| sa.is_phrase_start(k, 4) && !is_rising_buildup(sa, k))
+                {
+                    one = after;
                 }
                 Some(sa.bar_beat(one) as i64)
             }
@@ -752,14 +1059,22 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
                 let fe = sa.full_end_bar();
                 (fe.saturating_sub(16)..=fe)
                     .rev()
-                    .find(|&k| k >= 2 && sa.is_phrase_start(k, 8) && sa.full(k - 1) && sa.full(k - 2))
-                    .or_else(|| (end_bar.saturating_sub(8)..=end_bar).rev().find(|&k| sa.is_phrase_start(k, 8)))
+                    .find(|&k| {
+                        k >= 2 && sa.is_phrase_start(k, 8) && sa.full(k - 1) && sa.full(k - 2)
+                    })
+                    .or_else(|| {
+                        (end_bar.saturating_sub(8)..=end_bar)
+                            .rev()
+                            .find(|&k| sa.is_phrase_start(k, 8))
+                    })
                     .map(|k| sa.bar_beat(k) as i64)
                     .or(Some(end_beat))
             }
         },
     };
-    let Some(one) = one else { bail!("no bar line for the one in the window") };
+    let Some(one) = one else {
+        bail!("no bar line for the one in the window")
+    };
     let r = Ruler { one, bpb };
     // Where A's voice has to be gone at the latest.
     let latest = match recipe {
@@ -770,16 +1085,19 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
     let latest_beat = r.beat_of(latest);
     // When B's beat has sneaked in, A's last line may end just after the one and ring out over B's
     // first bar, rather than be cut inside a word.
-    let past = if recipe == Recipe::Sneak && latest == 0.0 && !clash { 0.75 * bpb as f64 } else { 1.0 };
+    let past = if recipe == Recipe::Sneak && latest == 0.0 && !clash {
+        0.75 * bpb as f64
+    } else {
+        1.0
+    };
     let exit = t
         .line_ends
         .iter()
         .copied()
-        .filter(|&s| {
+        .rfind(|&s| {
             let over = (s + 1) as f64 / 4.0;
             over <= latest_beat + past && over >= latest_beat - 2.0 * bpb as f64
         })
-        .next_back()
         .map(|s| (r.u_of_line_end(s), true));
     // No line ends there: a breath will do, before cutting the voice inside a word (the owner, x28:
     // "kind of ending abrupt since A is mid in singing").
@@ -787,8 +1105,7 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
         sa.breaths_from((r.beat_of(latest).max(0.0) as usize).saturating_sub((2 * bpb) as usize))
             .into_iter()
             .map(|s| s as f64 / 4.0)
-            .filter(|&b| b <= latest_beat + past && b >= latest_beat - 2.0 * bpb as f64)
-            .next_back()
+            .rfind(|&b| b <= latest_beat + past && b >= latest_beat - 2.0 * bpb as f64)
             .map(|b| (r.u_of_beat(b), true))
     });
     let sings = (one - 2 * bpb..one).any(|i| sa.sung(i));
@@ -798,7 +1115,16 @@ fn a_side(sa: &Song<'_>, recipe: Recipe, lead: f64, talk: f64, bpb: i64, clash: 
         (None, _) if sings || talk > 0.0 || clash => Some((latest, false)),
         (None, _) => None,
     };
-    notes.push(format!("the one is at {:.2} s of song A{}", beat_time(t, one as f64), match exit { Some((u, true)) => format!(", its voice leaves on a line end at {u:+.2} bars"), Some((u, false)) => format!(", its voice has to leave at {u:+.2} bars without a line end"), None => String::new() }));
+    notes.push(format!(
+        "the one is at {:.2} s of song A{}",
+        beat_time(t, one as f64),
+        match exit {
+            Some((u, true)) => format!(", its voice leaves on a line end at {u:+.2} bars"),
+            Some((u, false)) =>
+                format!(", its voice has to leave at {u:+.2} bars without a line end"),
+            None => String::new(),
+        }
+    ));
     Ok(ASide { one, exit })
 }
 
@@ -848,7 +1174,8 @@ fn exit_and_one(sa: &Song<'_>, gaps: &[f64], bpb: i64) -> Option<ExitAndOne> {
     // A voice is cut on a bar line only where it is quiet: the owner never accepted a voice cut while it sang.
     let typical_voice = sa.typical(view::F_VOCALS);
     for k in lo..=fe {
-        if sa.is_phrase_start(k, 4) && sa.level(k, view::F_VOCALS) < typical_voice - QUIET_VOICE_DB {
+        if sa.is_phrase_start(k, 4) && sa.level(k, view::F_VOCALS) < typical_voice - QUIET_VOICE_DB
+        {
             cands.push((sa.bar_beat(k) as f64, "bar line"));
         }
     }
@@ -866,7 +1193,9 @@ fn exit_and_one(sa: &Song<'_>, gaps: &[f64], bpb: i64) -> Option<ExitAndOne> {
     let mut best: Option<(f64, ExitAndOne)> = None;
     for &(e, kind) in &cands {
         // The first bar line at or after the exit (an exit a sixteenth before a bar line counts for that bar).
-        let Some(k_e) = (lo..sa.bars() + 16).find(|&k| sa.bar_beat(k) as f64 >= e - 0.26) else { continue };
+        let Some(k_e) = (lo..sa.bars() + 16).find(|&k| sa.bar_beat(k) as f64 >= e - 0.26) else {
+            continue;
+        };
         for &base_gap in gaps {
             let mut try_gaps = vec![base_gap];
             if base_gap >= 5.0 && (base_gap - 1.0 >= 4.0) {
@@ -893,10 +1222,19 @@ fn exit_and_one(sa: &Song<'_>, gaps: &[f64], bpb: i64) -> Option<ExitAndOne> {
                 if o_bar >= 0 && is_rising_buildup(sa, o_bar as usize) {
                     score -= 8.0;
                 }
-                score -= 3.5 * (o_bar - target).max(0) as f64 + 1.5 * (target - o_bar).max(0) as f64;
+                score -=
+                    3.5 * (o_bar - target).max(0) as f64 + 1.5 * (target - o_bar).max(0) as f64;
                 if best.as_ref().is_none_or(|(b, _)| score > *b) {
                     let one = sa.bar_beat(o_bar.max(0) as usize) as i64;
-                    best = Some((score, ExitAndOne { one, exit_beat: e, kind, past_end: o_bar - fe as i64 }));
+                    best = Some((
+                        score,
+                        ExitAndOne {
+                            one,
+                            exit_beat: e,
+                            kind,
+                            past_end: o_bar - fe as i64,
+                        },
+                    ));
                 }
             }
         }
@@ -908,7 +1246,13 @@ fn exit_and_one(sa: &Song<'_>, gaps: &[f64], bpb: i64) -> Option<ExitAndOne> {
 /// otherwise with a line that began up to a bar earlier (`line`), or at the breath nearest to `b_from`
 /// (preferably before it), or where B is quietest. Not before `not_before` (A's voice). The owner, x25:
 /// "cuts in while in speak. if it started one sec before and not in the middle of the word it would fit".
-fn b_voice_entry(sb: &Song<'_>, rb: &Ruler, b_from: f64, line: Option<f64>, not_before: f64) -> f64 {
+fn b_voice_entry(
+    sb: &Song<'_>,
+    rb: &Ruler,
+    b_from: f64,
+    line: Option<f64>,
+    not_before: f64,
+) -> f64 {
     let level = |s: usize| sb.t.v16.get(s / 4).map(|r| r[s % 4]);
     let s16 = |u: f64| (rb.beat_of(u) * 4.0).floor();
     let at = s16(b_from);
@@ -918,7 +1262,11 @@ fn b_voice_entry(sb: &Song<'_>, rb: &Ruler, b_from: f64, line: Option<f64>, not_
         if let Some(v) = line.filter(|&v| v > b_from + 0.12 && v < 0.0) {
             return (v - 0.05).max(b_from);
         }
-        let next_s = sb.t.line_starts.iter().copied().find(|&s| s as f64 > at + 2.0);
+        let next_s =
+            sb.t.line_starts
+                .iter()
+                .copied()
+                .find(|&s| s as f64 > at + 2.0);
         if let Some(s) = next_s {
             let u_s = rb.u_of_line_start(s);
             if u_s > b_from + 0.12 && u_s < 0.0 {
@@ -933,14 +1281,30 @@ fn b_voice_entry(sb: &Song<'_>, rb: &Ruler, b_from: f64, line: Option<f64>, not_
     }
     let first = s16(lo).ceil().max(0.0) as usize;
     let last = s16(b_from + 1.0) as usize;
-    let cands: Vec<(usize, f32)> = (first..last).filter_map(|s| level(s).map(|l| (s, l))).collect();
-    let dist = |s: usize| { let d = s as f64 - at; if d < 0.0 { -d } else { d + 0.5 } };
-    let pick = cands.iter().filter(|c| c.1 <= view::BREATH_DB).min_by(|x, y| dist(x.0).total_cmp(&dist(y.0)))
+    let cands: Vec<(usize, f32)> = (first..last)
+        .filter_map(|s| level(s).map(|l| (s, l)))
+        .collect();
+    let dist = |s: usize| {
+        let d = s as f64 - at;
+        if d < 0.0 { -d } else { d + 0.5 }
+    };
+    let pick = cands
+        .iter()
+        .filter(|c| c.1 <= view::BREATH_DB)
+        .min_by(|x, y| dist(x.0).total_cmp(&dist(y.0)))
         .or_else(|| cands.iter().min_by(|x, y| x.1.total_cmp(&y.1)));
     pick.map_or(b_from, |&(s, _)| rb.u_of_line_start(s).max(lo))
 }
 
-fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, clash: bool, notes: &mut Vec<String>) -> BSide {
+fn b_side(
+    sb: &Song<'_>,
+    recipe: Recipe,
+    opening: Opening,
+    lead: f64,
+    bpb: i64,
+    clash: bool,
+    notes: &mut Vec<String>,
+) -> BSide {
     let lead_beats = (lead * bpb as f64).round() as i64;
     // Ruler bars of B per bar of B.
     let per_bar = 4.0 / bpb as f64;
@@ -952,8 +1316,18 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
         if s >= 64 {
             return true;
         }
-        let end = sb.t.line_ends.iter().copied().find(|&e| e > s).unwrap_or(s + 16);
-        let next_s = sb.t.line_starts.iter().copied().find(|&ns| ns > end).unwrap_or(usize::MAX);
+        let end =
+            sb.t.line_ends
+                .iter()
+                .copied()
+                .find(|&e| e > s)
+                .unwrap_or(s + 16);
+        let next_s =
+            sb.t.line_starts
+                .iter()
+                .copied()
+                .find(|&ns| ns > end)
+                .unwrap_or(usize::MAX);
         let len = end.saturating_sub(s);
         let gap = next_s.saturating_sub(end);
         len >= 8 || gap < 3
@@ -966,24 +1340,22 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
         let first = (earliest * 4.0).floor() as usize;
         let window = (2 * bpb * 4) as usize;
         // Prefer the first sustained singing line (skipping short producer tags in bars 0..4).
-        let next = sb
-            .t
-            .line_starts
-            .iter()
-            .copied()
-            .find(|&s| s >= first && is_sustained_start(s))
-            .or_else(|| sb.t.line_starts.iter().copied().find(|&s| s >= first));
-        let pickup = sb
-            .t
-            .line_starts
-            .iter()
-            .copied()
-            .filter(|&s| is_sustained_start(s) && s < first && s as f64 >= first as f64 - PICKUP_BARS * (bpb * 4) as f64)
-            .next_back();
-        if let (Some(p), Some(n)) = (pickup, next) {
-            if n > first + 1 && (first..n).any(|s| sb.voiced16(s)) {
-                return (Some(r.u_of_line_start(p)), true);
-            }
+        let next =
+            sb.t.line_starts
+                .iter()
+                .copied()
+                .find(|&s| s >= first && is_sustained_start(s))
+                .or_else(|| sb.t.line_starts.iter().copied().find(|&s| s >= first));
+        let pickup = sb.t.line_starts.iter().copied().rfind(|&s| {
+            is_sustained_start(s)
+                && s < first
+                && s as f64 >= first as f64 - PICKUP_BARS * (bpb * 4) as f64
+        });
+        if let (Some(p), Some(n)) = (pickup, next)
+            && n > first + 1
+            && (first..n).any(|s| sb.voiced16(s))
+        {
+            return (Some(r.u_of_line_start(p)), true);
         }
         if let Some(s) = next.filter(|&s| s <= first + window) {
             return (Some(r.u_of_line_start(s)), true);
@@ -993,7 +1365,11 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
             return (Some(not_before_u), true);
         }
         // Somebody is singing already. A line that began up to a bar earlier comes in whole.
-        let running = sb.t.line_starts.iter().copied().filter(|&s| s < first && s + (bpb * 4) as usize >= first).next_back();
+        let running =
+            sb.t.line_starts
+                .iter()
+                .copied()
+                .rfind(|&s| s < first && s + (bpb * 4) as usize >= first);
         if let Some(s) = running {
             return (Some(r.u_of_line_start(s)), true);
         }
@@ -1007,23 +1383,56 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
         let one = sb.bar_beat(bar) as i64;
         notes.push(format!("song B's first {lead} bars with beat play twice: first without voice and melody under A, then for real from the one"));
         let (voice_u, on_line) = voice_from(one, one, 0.0);
-        BSide { one, from_u: -lead, segments: vec![Segment { u0: -lead, u1: Some(0.0), src: 0.0 }, Segment { u0: 0.0, u1: None, src: 0.0 }], voice_u, voice_on_line: on_line, fit_bars: steady(bar) }
+        BSide {
+            one,
+            from_u: -lead,
+            segments: vec![
+                Segment {
+                    u0: -lead,
+                    u1: Some(0.0),
+                    src: 0.0,
+                },
+                Segment {
+                    u0: 0.0,
+                    u1: None,
+                    src: 0.0,
+                },
+            ],
+            voice_u,
+            voice_on_line: on_line,
+            fit_bars: steady(bar),
+        }
     };
     // B's beat runs from its start: the one is a phrase start with a whole blend of B's own beat before
     // it (B's voice waits for the one), unless B's voice comes so soon that its beat bars are looped.
-    if let (Recipe::Sneak, Opening::BeatFirst { beat_bar, .. } | Opening::Together { bar: beat_bar }) = (recipe, opening) {
+    if let (
+        Recipe::Sneak,
+        Opening::BeatFirst { beat_bar, .. } | Opening::Together { bar: beat_bar },
+    ) = (recipe, opening)
+    {
         let lead_bars = (lead * bpb as f64 / 4.0).ceil() as usize;
         let one_bar = match sb.voice_bar() {
             Some(v) if v <= beat_bar + 1 => Some(sb.phrase_start_from(beat_bar + lead_bars)),
-            Some(v) if v >= beat_bar + 4 => Some(sb.phrase_start_from((beat_bar + lead_bars).max(v))),
+            Some(v) if v >= beat_bar + 4 => {
+                Some(sb.phrase_start_from((beat_bar + lead_bars).max(v)))
+            }
             None => Some(sb.phrase_start_from(beat_bar + lead_bars)),
             Some(_) => None,
         };
-        if let Some(one_bar) = one_bar.filter(|&k| k >= lead_bars && (k - lead_bars..k).all(|b| sb.carries(b))) {
+        if let Some(one_bar) =
+            one_bar.filter(|&k| k >= lead_bars && (k - lead_bars..k).all(|b| sb.carries(b)))
+        {
             let one = sb.bar_beat(one_bar) as i64;
             notes.push(format!("song B's beat runs from bar {beat_bar}; its one is the phrase start at bar {one_bar}, its own bars before it sneak in"));
             let (voice_u, on_line) = voice_from(one, one, 0.0);
-            return BSide { one, from_u: -lead, segments: Vec::new(), voice_u, voice_on_line: on_line, fit_bars: steady(beat_bar) };
+            return BSide {
+                one,
+                from_u: -lead,
+                segments: Vec::new(),
+                voice_u,
+                voice_on_line: on_line,
+                fit_bars: steady(beat_bar),
+            };
         }
     }
     match (recipe, opening) {
@@ -1031,12 +1440,25 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
             // After a tempo jump B has to land with its beat, not in a quiet intro.
             let bar = match o {
                 Opening::NoBeat => 0,
-                Opening::VoiceFirst { beat_bar } | Opening::MelodyFirst { beat_bar } | Opening::BeatFirst { beat_bar, .. } | Opening::Together { bar: beat_bar } => beat_bar,
+                Opening::VoiceFirst { beat_bar }
+                | Opening::MelodyFirst { beat_bar }
+                | Opening::BeatFirst { beat_bar, .. }
+                | Opening::Together { bar: beat_bar } => beat_bar,
             };
             let one = sb.bar_beat(bar) as i64;
-            BSide { one, from_u: 0.0, segments: Vec::new(), voice_u: None, voice_on_line: true, fit_bars: sb.first_beat_bar().and_then(steady) }
+            BSide {
+                one,
+                from_u: 0.0,
+                segments: Vec::new(),
+                voice_u: None,
+                voice_on_line: true,
+                fit_bars: sb.first_beat_bar().and_then(steady),
+            }
         }
-        (Recipe::VoiceOverBeat | Recipe::OutroUnderIntro, Opening::VoiceFirst { beat_bar } | Opening::MelodyFirst { beat_bar }) => {
+        (
+            Recipe::VoiceOverBeat | Recipe::OutroUnderIntro,
+            Opening::VoiceFirst { beat_bar } | Opening::MelodyFirst { beat_bar },
+        ) => {
             // Land on the true downbeat kick/drum drop (requiring beat 1 itself to carry drums, never a beat-4 pickup!).
             let downbeat_ok = |k: usize| {
                 k < sb.bars()
@@ -1052,17 +1474,18 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
                     .unwrap_or(beat_bar)
             });
             let one = sb.bar_beat(drop_bar) as i64;
-            let sustained_vb = sb
-                .t
-                .line_starts
-                .iter()
-                .copied()
-                .find(|&s| is_sustained_start(s))
-                .map(|s| s / 16)
-                .or_else(|| sb.voice_bar());
+            let sustained_vb =
+                sb.t.line_starts
+                    .iter()
+                    .copied()
+                    .find(|&s| is_sustained_start(s))
+                    .map(|s| s / 16)
+                    .or_else(|| sb.voice_bar());
             let have = if recipe == Recipe::VoiceOverBeat {
                 let vb = sustained_vb.unwrap_or(0).min(drop_bar);
-                ((one - sb.bar_beat(vb) as i64) as f64 / bpb as f64).floor().min(lead)
+                ((one - sb.bar_beat(vb) as i64) as f64 / bpb as f64)
+                    .floor()
+                    .min(lead)
             } else {
                 whole_bars_before(one)
             };
@@ -1071,41 +1494,113 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
             let mut segments = Vec::new();
             if have < lead && recipe == Recipe::OutroUnderIntro && have >= 1.0 {
                 // A short intro is played as often as it takes to fill the blend.
-                let piece = if have >= 4.0 { 4.0 } else if have >= 2.0 { 2.0 } else { 1.0 };
+                let piece = if have >= 4.0 {
+                    4.0
+                } else if have >= 2.0 {
+                    2.0
+                } else {
+                    1.0
+                };
                 let mut u = -lead;
                 while u < -piece - 1e-9 {
-                    segments.push(Segment { u0: u, u1: Some(u + piece), src: -piece });
+                    segments.push(Segment {
+                        u0: u,
+                        u1: Some(u + piece),
+                        src: -piece,
+                    });
                     u += piece;
                 }
-                segments.push(Segment { u0: -piece, u1: None, src: -piece });
-                notes.push(format!("song B's intro is {have} bars long, its last {piece} play {} times", (lead / piece) as usize));
+                segments.push(Segment {
+                    u0: -piece,
+                    u1: None,
+                    src: -piece,
+                });
+                notes.push(format!(
+                    "song B's intro is {have} bars long, its last {piece} play {} times",
+                    (lead / piece) as usize
+                ));
                 let (voice_u, on_line) = voice_from(one, one - (piece * bpb as f64) as i64, -0.25);
-                return BSide { one, from_u: -lead, segments, voice_u, voice_on_line: on_line, fit_bars: steady(drop_bar) };
+                return BSide {
+                    one,
+                    from_u: -lead,
+                    segments,
+                    voice_u,
+                    voice_on_line: on_line,
+                    fit_bars: steady(drop_bar),
+                };
             }
-            let (voice_u, on_line) = if recipe == Recipe::VoiceOverBeat { voice_from(one, from_beat, from_u) } else { voice_from(one, one - bpb, -0.25) };
-            BSide { one, from_u, segments, voice_u, voice_on_line: on_line, fit_bars: steady(drop_bar) }
+            let (voice_u, on_line) = if recipe == Recipe::VoiceOverBeat {
+                voice_from(one, from_beat, from_u)
+            } else {
+                voice_from(one, one - bpb, -0.25)
+            };
+            BSide {
+                one,
+                from_u,
+                segments,
+                voice_u,
+                voice_on_line: on_line,
+                fit_bars: steady(drop_bar),
+            }
         }
-        (Recipe::Sneak, Opening::BeatFirst { beat_bar, voice_bar }) if !clash || voice_bar > beat_bar => {
+        (
+            Recipe::Sneak,
+            Opening::BeatFirst {
+                beat_bar,
+                voice_bar,
+            },
+        ) if !clash || voice_bar > beat_bar => {
             let beat_only = (voice_bar - beat_bar) as f64 * per_bar;
             let one = sb.bar_beat(voice_bar) as i64;
             if beat_only >= lead {
                 let (voice_u, on_line) = voice_from(one, one, 0.0);
-                return BSide { one, from_u: -lead, segments: Vec::new(), voice_u, voice_on_line: on_line, fit_bars: steady(beat_bar) };
+                return BSide {
+                    one,
+                    from_u: -lead,
+                    segments: Vec::new(),
+                    voice_u,
+                    voice_on_line: on_line,
+                    fit_bars: steady(beat_bar),
+                };
             }
             // Too few bars of beat before the voice: they are looped into an intro.
-            let piece = if beat_only >= 4.0 { 4.0 } else if beat_only >= 2.0 { 2.0 } else { 1.0 };
+            let piece = if beat_only >= 4.0 {
+                4.0
+            } else if beat_only >= 2.0 {
+                2.0
+            } else {
+                1.0
+            };
             let mut segments = Vec::new();
             let mut u = -lead;
             while u < -piece - 1e-9 {
-                segments.push(Segment { u0: u, u1: Some(u + piece), src: -piece });
+                segments.push(Segment {
+                    u0: u,
+                    u1: Some(u + piece),
+                    src: -piece,
+                });
                 u += piece;
             }
-            segments.push(Segment { u0: -piece, u1: None, src: -piece });
+            segments.push(Segment {
+                u0: -piece,
+                u1: None,
+                src: -piece,
+            });
             notes.push(format!("song B has {beat_only} bars of beat before its voice, the last {piece} are looped into an intro of {lead}"));
             let (voice_u, on_line) = voice_from(one, one - (piece * bpb as f64) as i64, -0.5);
-            BSide { one, from_u: -lead, segments, voice_u, voice_on_line: on_line, fit_bars: steady(beat_bar) }
+            BSide {
+                one,
+                from_u: -lead,
+                segments,
+                voice_u,
+                voice_on_line: on_line,
+                fit_bars: steady(beat_bar),
+            }
         }
-        (Recipe::VoiceOverBeat, Opening::BeatFirst { beat_bar, .. } | Opening::Together { bar: beat_bar }) => {
+        (
+            Recipe::VoiceOverBeat,
+            Opening::BeatFirst { beat_bar, .. } | Opening::Together { bar: beat_bar },
+        ) => {
             // B's voice alone rides on A's beat: the one is a phrase start after B starts singing where B's
             // own beat plays at full strength (kick + drums, never a quiet riser or breakdown), and B's voice
             // enters right at the blend start.
@@ -1115,32 +1610,61 @@ fn b_side(sb: &Song<'_>, recipe: Recipe, opening: Opening, lead: f64, bpb: i64, 
             let mut cands_one = vec![default_one];
             for span in [lead_bars, 8usize, 6, 4, 3] {
                 let raw = (voice_bar + span).max(beat_bar.max(1));
-                let p4 = (raw..raw + 4).find(|&k| sb.is_phrase_start(k, 4)).unwrap_or(raw);
+                let p4 = (raw..raw + 4)
+                    .find(|&k| sb.is_phrase_start(k, 4))
+                    .unwrap_or(raw);
                 cands_one.push(p4);
                 cands_one.push(raw);
             }
             let one_bar = cands_one
                 .iter()
                 .copied()
-                .find(|&k| k + 1 < sb.bars() && sb.full(k) && sb.has_beat(k) && sb.carries(k + 1) && k > voice_bar + 1)
+                .find(|&k| {
+                    k + 1 < sb.bars()
+                        && sb.full(k)
+                        && sb.has_beat(k)
+                        && sb.carries(k + 1)
+                        && k > voice_bar + 1
+                })
                 .or_else(|| {
-                    cands_one
-                        .into_iter()
-                        .find(|&k| k + 1 < sb.bars() && sb.carries(k) && sb.carries(k + 1) && k > voice_bar + 1)
+                    cands_one.into_iter().find(|&k| {
+                        k + 1 < sb.bars() && sb.carries(k) && sb.carries(k + 1) && k > voice_bar + 1
+                    })
                 })
                 .unwrap_or(default_one);
-            let actual_from = -(((one_bar.saturating_sub(voice_bar)) as f64) * per_bar).clamp(2.0, lead);
+            let actual_from =
+                -(((one_bar.saturating_sub(voice_bar)) as f64) * per_bar).clamp(2.0, lead);
             let actual_beats = (-actual_from * bpb as f64).round() as i64;
             let one = sb.bar_beat(one_bar) as i64;
             notes.push(format!("song B's voice alone rides on A's beat for {:.1} bars from bar {voice_bar}; B's beat comes on the one, its bar {one_bar}", -actual_from));
             let (voice_u, on_line) = voice_from(one, one - actual_beats, actual_from);
-            BSide { one, from_u: actual_from, segments: Vec::new(), voice_u, voice_on_line: on_line, fit_bars: steady(one_bar) }
+            BSide {
+                one,
+                from_u: actual_from,
+                segments: Vec::new(),
+                voice_u,
+                voice_on_line: on_line,
+                fit_bars: steady(one_bar),
+            }
         }
-        (_, Opening::BeatFirst { beat_bar, .. } | Opening::Together { bar: beat_bar } | Opening::VoiceFirst { beat_bar } | Opening::MelodyFirst { beat_bar }) => {
+        (
+            _,
+            Opening::BeatFirst { beat_bar, .. }
+            | Opening::Together { bar: beat_bar }
+            | Opening::VoiceFirst { beat_bar }
+            | Opening::MelodyFirst { beat_bar },
+        ) => {
             let _ = lead_beats;
             loop_back(beat_bar, notes)
         }
-        (_, Opening::NoBeat) => BSide { one: sb.bar_beat(0) as i64, from_u: 0.0, segments: Vec::new(), voice_u: None, voice_on_line: true, fit_bars: None },
+        (_, Opening::NoBeat) => BSide {
+            one: sb.bar_beat(0) as i64,
+            from_u: 0.0,
+            segments: Vec::new(),
+            voice_u: None,
+            voice_on_line: true,
+            fit_bars: None,
+        },
     }
 }
 
@@ -1165,7 +1689,16 @@ fn is_rising_buildup(sa: &Song<'_>, bar: usize) -> bool {
 /// there the bed goes on with the bars four (eight, twelve, sixteen) bars earlier, in one piece, as a
 /// DJ loops the last full phrase.
 #[allow(clippy::too_many_arguments)]
-fn bed_segments(s: &Song<'_>, r: &Ruler, deck_from: f64, bed_from: f64, bed_to: f64, carries: bool, notes: &mut Vec<String>, name: &str) -> Vec<Segment> {
+fn bed_segments(
+    s: &Song<'_>,
+    r: &Ruler,
+    deck_from: f64,
+    bed_from: f64,
+    bed_to: f64,
+    carries: bool,
+    notes: &mut Vec<String>,
+    name: &str,
+) -> Vec<Segment> {
     if !carries || bed_to <= bed_from {
         return Vec::new();
     }
@@ -1185,29 +1718,59 @@ fn bed_segments(s: &Song<'_>, r: &Ruler, deck_from: f64, bed_from: f64, bed_to: 
     };
     let exists = |u: f64| r.beat_of(u + 1.0) <= s.t.times.len() as f64 && r.beat_of(u) >= 0.0;
     let ok = |u: f64| exists(u) && mean_db(s, r, u, u + 1.0, F_DRUMS) >= typical - view::GONE_DB;
-    let Some(first_bad) = bars.iter().position(|&u| !ok(u)) else { return Vec::new() };
+    let Some(first_bad) = bars.iter().position(|&u| !ok(u)) else {
+        return Vec::new();
+    };
     let from = bars[first_bad];
-    let Some(back) = [4.0, 8.0, 12.0, 16.0].into_iter().find(|back| bars[first_bad..].iter().all(|&u| ok(u - back))) else {
-        notes.push(format!("song {name}'s bed has bars without beat and no earlier phrase to replay"));
+    let Some(back) = [4.0, 8.0, 12.0, 16.0]
+        .into_iter()
+        .find(|back| bars[first_bad..].iter().all(|&u| ok(u - back)))
+    else {
+        notes.push(format!(
+            "song {name}'s bed has bars without beat and no earlier phrase to replay"
+        ));
         return Vec::new();
     };
     notes.push(format!("song {name}'s beat is gone from {from:+} bars; from there its bars of {back} bars earlier are replayed"));
     let mut segments = Vec::new();
     if deck_from < from {
-        segments.push(Segment { u0: deck_from, u1: Some(from), src: deck_from });
+        segments.push(Segment {
+            u0: deck_from,
+            u1: Some(from),
+            src: deck_from,
+        });
     }
-    segments.push(Segment { u0: from, u1: None, src: from - back });
+    segments.push(Segment {
+        u0: from,
+        u1: None,
+        src: from - back,
+    });
     segments
 }
 
 /// Where a deck plays from its segments, bars of `[from, to)` whose source bar does not carry the beat
 /// are played from the bar four (eight) bars earlier of the source instead.
-fn fill_holes(s: &Song<'_>, r: &Ruler, segments: &[Segment], from: f64, to: f64, notes: &mut Vec<String>) -> Vec<Segment> {
+fn fill_holes(
+    s: &Song<'_>,
+    r: &Ruler,
+    segments: &[Segment],
+    from: f64,
+    to: f64,
+    notes: &mut Vec<String>,
+) -> Vec<Segment> {
     let typical = s.typical(F_DRUMS);
     let src_of = |u: f64| -> f64 {
-        segments.iter().rev().find(|g| g.u0 <= u + 1e-9 && g.u1.is_none_or(|u1| u < u1 - 1e-9)).map_or(u, |g| g.src + (u - g.u0))
+        segments
+            .iter()
+            .rev()
+            .find(|g| g.u0 <= u + 1e-9 && g.u1.is_none_or(|u1| u < u1 - 1e-9))
+            .map_or(u, |g| g.src + (u - g.u0))
     };
-    let ok = |src: f64| r.beat_of(src) >= 0.0 && r.beat_of(src + 1.0) <= s.t.times.len() as f64 && mean_db(s, r, src, src + 1.0, F_DRUMS) >= typical - view::GONE_DB;
+    let ok = |src: f64| {
+        r.beat_of(src) >= 0.0
+            && r.beat_of(src + 1.0) <= s.t.times.len() as f64
+            && mean_db(s, r, src, src + 1.0, F_DRUMS) >= typical - view::GONE_DB
+    };
     // Per bar: where it plays from.
     let mut per_bar: Vec<(f64, f64)> = Vec::new();
     let mut u = from;
@@ -1228,24 +1791,48 @@ fn fill_holes(s: &Song<'_>, r: &Ruler, segments: &[Segment], from: f64, to: f64,
     if filled == 0 {
         return segments.to_vec();
     }
-    notes.push(format!("{filled} bar(s) of song B's intro would be a break and are played from four bars earlier"));
+    notes.push(format!(
+        "{filled} bar(s) of song B's intro would be a break and are played from four bars earlier"
+    ));
     // Rebuild: the bars of the blend one by one where they changed, then the segments from `to` on.
     let mut out: Vec<Segment> = Vec::new();
     for &(u, src) in &per_bar {
         match out.last_mut() {
             Some(prev) if (prev.src + (u - prev.u0) - src).abs() < 1e-9 => prev.u1 = Some(u + 1.0),
-            _ => out.push(Segment { u0: u, u1: Some(u + 1.0), src }),
+            _ => out.push(Segment {
+                u0: u,
+                u1: Some(u + 1.0),
+                src,
+            }),
         }
     }
-    for g in segments.iter().filter(|g| g.u1.is_none_or(|u1| u1 > to + 1e-9)) {
+    for g in segments
+        .iter()
+        .filter(|g| g.u1.is_none_or(|u1| u1 > to + 1e-9))
+    {
         let u0 = g.u0.max(to);
-        out.push(Segment { u0, u1: g.u1, src: g.src + (u0 - g.u0) });
+        out.push(Segment {
+            u0,
+            u1: g.u1,
+            src: g.src + (u0 - g.u0),
+        });
     }
     out
 }
 
-fn align_windows(sa: &Song<'_>, sb: &Song<'_>, ra: &Ruler, rb: &Ruler, recipe: Recipe, lead: f64) -> Option<AlignPairs> {
-    let has_beat = |s: &Song<'_>, r: &Ruler, u: f64| mean_db(s, r, u, u + 1.0, view::F_KICK).max(mean_db(s, r, u, u + 1.0, F_DRUMS)) > -16.0 && r.beat_of(u) >= 0.0 && r.beat_of(u + 1.0) <= s.t.times.len() as f64;
+fn align_windows(
+    sa: &Song<'_>,
+    sb: &Song<'_>,
+    ra: &Ruler,
+    rb: &Ruler,
+    recipe: Recipe,
+    lead: f64,
+) -> Option<AlignPairs> {
+    let has_beat = |s: &Song<'_>, r: &Ruler, u: f64| {
+        mean_db(s, r, u, u + 1.0, view::F_KICK).max(mean_db(s, r, u, u + 1.0, F_DRUMS)) > -16.0
+            && r.beat_of(u) >= 0.0
+            && r.beat_of(u + 1.0) <= s.t.times.len() as f64
+    };
     let window = |s: &Song<'_>, r: &Ruler, candidates: &[f64]| -> Option<[f64; 2]> {
         for len in [8.0, 6.0, 4.0] {
             for &from in candidates {
@@ -1264,16 +1851,28 @@ fn align_windows(sa: &Song<'_>, sb: &Song<'_>, ra: &Ruler, rb: &Ruler, recipe: R
     };
     // Without B's beat under A the beats meet only at the hard cut: compare the bars on both sides of it.
     if recipe != Recipe::Sneak {
-        let seam = |s: &Song<'_>, r: &Ruler, from: f64| (0..4).all(|i| has_beat(s, r, from + f64::from(i)));
+        let seam = |s: &Song<'_>, r: &Ruler, from: f64| {
+            (0..4).all(|i| has_beat(s, r, from + f64::from(i)))
+        };
         if seam(sa, ra, -4.0) && seam(sb, rb, 0.0) {
-            return Some(AlignPairs { a: [-4.0, 0.0], b: [0.0, 4.0] });
+            return Some(AlignPairs {
+                a: [-4.0, 0.0],
+                b: [0.0, 4.0],
+            });
         }
     }
     let a = window(sa, ra, &[-lead, -lead - 4.0, -lead - 8.0, -16.0, -24.0])?;
-    let b_candidates: &[f64] = if recipe == Recipe::Sneak { &[-lead, 0.0, 4.0, 8.0] } else { &[0.0, 4.0, 8.0, 16.0] };
+    let b_candidates: &[f64] = if recipe == Recipe::Sneak {
+        &[-lead, 0.0, 4.0, 8.0]
+    } else {
+        &[0.0, 4.0, 8.0, 16.0]
+    };
     let b = window(sb, rb, b_candidates)?;
     let len = (a[1] - a[0]).min(b[1] - b[0]);
     // Melody level is not needed here but the borrow keeps the feature list in one place.
     let _ = F_OTHER;
-    Some(AlignPairs { a: [a[0], a[0] + len], b: [b[0], b[0] + len] })
+    Some(AlignPairs {
+        a: [a[0], a[0] + len],
+        b: [b[0], b[0] + len],
+    })
 }

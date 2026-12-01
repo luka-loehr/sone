@@ -19,7 +19,9 @@ pub fn frames(len: usize, hop: usize) -> usize {
 
 /// The periodic Hann window.
 pub fn hann(n: usize) -> Vec<f32> {
-    (0..n).map(|i| (0.5 - 0.5 * (2.0 * PI * i as f64 / n as f64).cos()) as f32).collect()
+    (0..n)
+        .map(|i| (0.5 - 0.5 * (2.0 * PI * i as f64 / n as f64).cos()) as f32)
+        .collect()
 }
 
 /// In-place radix-2 complex FFT.
@@ -32,11 +34,20 @@ pub struct Fft {
 
 impl Fft {
     pub fn new(n: usize) -> Self {
-        assert!(n.is_power_of_two() && n >= 2, "FFT size must be a power of two");
+        assert!(
+            n.is_power_of_two() && n >= 2,
+            "FFT size must be a power of two"
+        );
         let bits = n.trailing_zeros();
-        let rev = (0..n as u32).map(|i| i.reverse_bits() >> (32 - bits)).collect();
-        let cos = (0..n / 2).map(|k| (2.0 * PI * k as f64 / n as f64).cos() as f32).collect();
-        let sin = (0..n / 2).map(|k| (2.0 * PI * k as f64 / n as f64).sin() as f32).collect();
+        let rev = (0..n as u32)
+            .map(|i| i.reverse_bits() >> (32 - bits))
+            .collect();
+        let cos = (0..n / 2)
+            .map(|k| (2.0 * PI * k as f64 / n as f64).cos() as f32)
+            .collect();
+        let sin = (0..n / 2)
+            .map(|k| (2.0 * PI * k as f64 / n as f64).sin() as f32)
+            .collect();
         Self { n, cos, sin, rev }
     }
 
@@ -85,7 +96,15 @@ pub struct Stft {
 
 impl Stft {
     pub fn new(n_fft: usize, hop: usize) -> Self {
-        Self { n_fft, hop, window: hann(n_fft), fft: Fft::new(n_fft), re: vec![0.0; n_fft], im: vec![0.0; n_fft], env: Vec::new() }
+        Self {
+            n_fft,
+            hop,
+            window: hann(n_fft),
+            fft: Fft::new(n_fft),
+            re: vec![0.0; n_fft],
+            im: vec![0.0; n_fft],
+            env: Vec::new(),
+        }
     }
 
     pub fn bins(&self) -> usize {
@@ -98,7 +117,11 @@ impl Stft {
         let first = (t * self.hop) as isize - (n / 2) as isize;
         for (i, o) in out[..n].iter_mut().enumerate() {
             let at = first + i as isize;
-            *o = if at >= 0 && (at as usize) < x.len() { x[at as usize] * self.window[i] } else { 0.0 };
+            *o = if at >= 0 && (at as usize) < x.len() {
+                x[at as usize] * self.window[i]
+            } else {
+                0.0
+            };
         }
     }
 
@@ -163,7 +186,8 @@ impl Stft {
             // Z = L + iR with both spectra made Hermitian: the real part of
             // the inverse is l, the imaginary part r.
             for k in 0..bins {
-                let (mut lr, mut li, mut rr, mut ri) = (row[4 * k], row[4 * k + 1], row[4 * k + 2], row[4 * k + 3]);
+                let (mut lr, mut li, mut rr, mut ri) =
+                    (row[4 * k], row[4 * k + 1], row[4 * k + 2], row[4 * k + 3]);
                 if k == 0 || k == n / 2 {
                     li = 0.0;
                     ri = 0.0;
@@ -229,12 +253,20 @@ pub fn envelope(n_fft: usize, hop: usize, len: usize) -> Vec<f32> {
 
 /// Triangular mel filters (HTK mel scale, no area normalisation) over the
 /// bins of an `n_fft`-point spectrum: `(n_mels, bins)`, row-major.
-pub fn mel_filters(sample_rate: u32, n_fft: usize, n_mels: usize, fmin: f32, fmax: f32) -> Vec<f32> {
+pub fn mel_filters(
+    sample_rate: u32,
+    n_fft: usize,
+    n_mels: usize,
+    fmin: f32,
+    fmax: f32,
+) -> Vec<f32> {
     let bins = n_fft / 2 + 1;
     let mel = |f: f64| 2595.0 * (1.0 + f / 700.0).log10();
     let hz = |m: f64| 700.0 * (10f64.powf(m / 2595.0) - 1.0);
     let (m0, m1) = (mel(fmin as f64), mel(fmax as f64));
-    let points: Vec<f64> = (0..n_mels + 2).map(|i| hz(m0 + (m1 - m0) * i as f64 / (n_mels + 1) as f64)).collect();
+    let points: Vec<f64> = (0..n_mels + 2)
+        .map(|i| hz(m0 + (m1 - m0) * i as f64 / (n_mels + 1) as f64))
+        .collect();
     let mut out = vec![0.0f32; n_mels * bins];
     for m in 0..n_mels {
         let (lo, mid, hi) = (points[m], points[m + 1], points[m + 2]);
@@ -262,8 +294,20 @@ pub struct LogMel {
 }
 
 impl LogMel {
-    pub fn new(sample_rate: u32, n_fft: usize, hop: usize, n_mels: usize, fmin: f32, fmax: f32) -> Self {
-        Self { stft: Stft::new(n_fft, hop), filters: mel_filters(sample_rate, n_fft, n_mels, fmin, fmax), n_mels, mag: Vec::new() }
+    pub fn new(
+        sample_rate: u32,
+        n_fft: usize,
+        hop: usize,
+        n_mels: usize,
+        fmin: f32,
+        fmax: f32,
+    ) -> Self {
+        Self {
+            stft: Stft::new(n_fft, hop),
+            filters: mel_filters(sample_rate, n_fft, n_mels, fmin, fmax),
+            n_mels,
+            mag: Vec::new(),
+        }
     }
 
     pub fn for_tympanum(c: &crate::config::TympanumConfig) -> Self {
@@ -279,7 +323,20 @@ impl LogMel {
         out.clear();
         out.resize(t_n * self.n_mels, 0.0);
         // (frames, bins) · filtersᵀ (filters: (mels, bins))
-        crate::ops::gemm(t_n, bins, self.n_mels, &mag, bins, 1, &self.filters, 1, bins, 0.0, out, self.n_mels);
+        crate::ops::gemm(
+            t_n,
+            bins,
+            self.n_mels,
+            &mag,
+            bins,
+            1,
+            &self.filters,
+            1,
+            bins,
+            0.0,
+            out,
+            self.n_mels,
+        );
         for v in out.iter_mut() {
             *v = (1.0 + 1000.0 * *v).ln();
         }
@@ -296,7 +353,9 @@ mod tests {
     fn fft_matches_dft() {
         let n = 64;
         let fft = Fft::new(n);
-        let x: Vec<f32> = (0..n).map(|i| (i as f32 * 0.7).sin() + (i as f32 * 0.13).cos()).collect();
+        let x: Vec<f32> = (0..n)
+            .map(|i| (i as f32 * 0.7).sin() + (i as f32 * 0.13).cos())
+            .collect();
         let (mut re, mut im) = (x.clone(), vec![0.0; n]);
         fft.run(&mut re, &mut im, false);
         for k in 0..n {
@@ -306,7 +365,10 @@ mod tests {
                 r += v as f64 * a.cos();
                 i += v as f64 * a.sin();
             }
-            assert!((re[k] as f64 - r).abs() < 1e-3 && (im[k] as f64 - i).abs() < 1e-3, "{k}");
+            assert!(
+                (re[k] as f64 - r).abs() < 1e-3 && (im[k] as f64 - i).abs() < 1e-3,
+                "{k}"
+            );
         }
     }
 
@@ -314,7 +376,9 @@ mod tests {
     fn stereo_stft_matches_dft_and_inverts() {
         let (n, hop, len) = (256, 64, 64 * 20);
         let l: Vec<f32> = (0..len).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
-        let r: Vec<f32> = (0..len).map(|i| ((i * 7919 % 1000) as f32 / 500.0 - 1.0) * 0.3).collect();
+        let r: Vec<f32> = (0..len)
+            .map(|i| ((i * 7919 % 1000) as f32 / 500.0 - 1.0) * 0.3)
+            .collect();
         let mut stft = Stft::new(n, hop);
         let mut spec = Vec::new();
         stft.forward_stereo(&l, &r, &mut spec);
@@ -323,11 +387,11 @@ mod tests {
         let (t, k) = (3, 5);
         let w = hann(n);
         let (mut sr, mut si) = (0.0f64, 0.0f64);
-        for i in 0..n {
+        for (i, &wi) in w.iter().enumerate() {
             let at = (t * hop + i) as isize - (n / 2) as isize;
             if at >= 0 && (at as usize) < len {
                 let a = -2.0 * PI * (k * i) as f64 / n as f64;
-                let v = (r[at as usize] * w[i]) as f64;
+                let v = (r[at as usize] * wi) as f64;
                 sr += v * a.cos();
                 si += v * a.sin();
             }
@@ -337,7 +401,10 @@ mod tests {
         let (mut l2, mut r2) = (vec![0.0; len], vec![0.0; len]);
         stft.inverse_stereo(&spec, len, &mut l2, &mut r2);
         for i in 0..len {
-            assert!((l[i] - l2[i]).abs() < 1e-4 && (r[i] - r2[i]).abs() < 1e-4, "{i}");
+            assert!(
+                (l[i] - l2[i]).abs() < 1e-4 && (r[i] - r2[i]).abs() < 1e-4,
+                "{i}"
+            );
         }
     }
 }

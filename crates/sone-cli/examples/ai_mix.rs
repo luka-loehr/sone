@@ -5,8 +5,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use sone_core::{BeatTable, Label, Points, Shape, Spec, Stem};
 use sone_infer::{BeatNet, BeatWorkspace, WeightFile};
-use sone_plan::keys::distance as key_distance;
 use sone_plan::PlanOptions;
+use sone_plan::keys::distance as key_distance;
 use sone_render::{MemoryStems, StemSource, files};
 use sone_sim::build::{A_AFTER, A_BEFORE, example_from_spec, recipe_of};
 
@@ -17,7 +17,9 @@ fn load_stems(stems_dir: &Path, table: &BeatTable) -> Result<MemoryStems> {
     let rd = |name: &str| files::read_flac(&dir.join(format!("{name}.flac")));
     let (v, d, b, o) = (rd("vocals")?, rd("drums")?, rd("bass")?, rd("other")?);
     let n = v.len().min(d.len()).min(b.len()).min(o.len());
-    let mix: Vec<[f32; 2]> = (0..n).map(|i| std::array::from_fn(|c| ((v[i][c] + d[i][c]) + b[i][c]) + o[i][c])).collect();
+    let mix: Vec<[f32; 2]> = (0..n)
+        .map(|i| std::array::from_fn(|c| ((v[i][c] + d[i][c]) + b[i][c]) + o[i][c]))
+        .collect();
     let cut = |mut x: Vec<[f32; 2]>| {
         x.resize(n, [0.0; 2]);
         x
@@ -32,7 +34,13 @@ fn load_stems(stems_dir: &Path, table: &BeatTable) -> Result<MemoryStems> {
             stems[1] = cut(rd("drums_i")?);
             stems[2] = cut(rd("bass_i")?);
         }
-        stems[3] = (0..n).map(|i| std::array::from_fn(|c| ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c])).collect();
+        stems[3] = (0..n)
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    ((mix[i][c] - stems[0][i][c]) - stems[1][i][c]) - stems[2][i][c]
+                })
+            })
+            .collect();
     }
     let lufs = MemoryStems::measure_lufs(&stems);
     Ok(MemoryStems {
@@ -67,7 +75,9 @@ fn sustained_b_vocal_u(b_beats: &[Vec<f32>], b_earliest: f64) -> f64 {
         }
         let first_ok = b_beats[idx].first().copied().unwrap_or(-60.0) > -17.5;
         let all_sung = (0..4).all(|w| b_beats[idx + w].get(7).copied().unwrap_or(0.0) >= 0.5);
-        let loud_cnt = (0..4).filter(|&w| b_beats[idx + w].first().copied().unwrap_or(-60.0) > -17.5).count();
+        let loud_cnt = (0..4)
+            .filter(|&w| b_beats[idx + w].first().copied().unwrap_or(-60.0) > -17.5)
+            .count();
         if first_ok && all_sung && loud_cnt >= 3 {
             return u_beat;
         }
@@ -111,20 +121,20 @@ fn apply_ai_lanes(
             None
         }
     });
-    if recipe == sone_core::Recipe::VoiceOverBeat {
-        if echo_cut_u.is_none_or(|cu| handoff_u > cu + 1.25) {
-            for s in &mut spec.a.sends {
-                if s.stem == Stem::Vocals {
-                    s.send = vec![
-                        [handoff_u - 0.60, 0.0],
-                        [handoff_u - 0.50, 1.0],
-                        [handoff_u - 0.05, 1.0],
-                        [handoff_u, 0.0],
-                    ];
-                }
+    if recipe == sone_core::Recipe::VoiceOverBeat
+        && echo_cut_u.is_none_or(|cu| handoff_u > cu + 1.25)
+    {
+        for s in &mut spec.a.sends {
+            if s.stem == Stem::Vocals {
+                s.send = vec![
+                    [handoff_u - 0.60, 0.0],
+                    [handoff_u - 0.50, 1.0],
+                    [handoff_u - 0.05, 1.0],
+                    [handoff_u, 0.0],
+                ];
             }
-            echo_cut_u = Some(handoff_u);
         }
+        echo_cut_u = Some(handoff_u);
     }
 
     let mut a_map: BTreeMap<Stem, Points> = BTreeMap::new();
@@ -139,7 +149,11 @@ fn apply_ai_lanes(
             let j = -A_BEFORE + idx as i64;
             let u = (j as f64 + 0.5) / 4.0;
             let mut ga = clean_gain(row[k]);
-            let mut gb = if u < handoff_u - 0.05 { 0.0 } else { clean_gain(row[4 + k]) };
+            let mut gb = if u < handoff_u - 0.05 {
+                0.0
+            } else {
+                clean_gain(row[4 + k])
+            };
 
             if recipe == sone_core::Recipe::VoiceOverBeat {
                 if u < handoff_u - 0.05 {
@@ -197,7 +211,11 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exports = Path::new(args.first().map(String::as_str).unwrap_or("exports"));
     let stems_dir = Path::new(args.get(1).map(String::as_str).unwrap_or("data/stems"));
-    let beats_dir = Path::new(args.get(2).map(String::as_str).unwrap_or("data/analysis/beats"));
+    let beats_dir = Path::new(
+        args.get(2)
+            .map(String::as_str)
+            .unwrap_or("data/analysis/beats"),
+    );
     let out_dir = PathBuf::from(args.get(3).map(String::as_str).unwrap_or("out/ai_mixes"));
     let max_mixes: usize = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(4);
     std::fs::create_dir_all(&out_dir)?;
@@ -212,7 +230,11 @@ fn main() -> Result<()> {
     } else {
         exports.join("critic-best-f16.safetensors")
     };
-    println!("Loading Plan={} Critic={}", plan_file.display(), crit_file.display());
+    println!(
+        "Loading Plan={} Critic={}",
+        plan_file.display(),
+        crit_file.display()
+    );
     let plan_net = BeatNet::load(WeightFile::from_vec(std::fs::read(plan_file)?)?)?;
     let crit_net = BeatNet::load(WeightFile::from_vec(std::fs::read(crit_file)?)?)?;
     let mut ws = BeatWorkspace::default();
@@ -274,14 +296,25 @@ fn main() -> Result<()> {
                 rec,
                 stretch_pct,
                 kd,
-                Label { good: 1, issues: vec![], source: "ai".into() },
+                Label {
+                    good: 1,
+                    issues: vec![],
+                    source: "ai".into(),
+                },
             );
 
             let t0 = Instant::now();
             let ai_p = plan_net.cortex(&mut ws, &base_ex);
             let plan_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
-            let ai_spec = apply_ai_lanes(&rule_plan.spec, &base_ex.b_beats, &ai_p.lanes, ai_p.recipe, ai_p.start_bars, ai_p.swap_bars);
+            let ai_spec = apply_ai_lanes(
+                &rule_plan.spec,
+                &base_ex.b_beats,
+                &ai_p.lanes,
+                ai_p.recipe,
+                ai_p.start_bars,
+                ai_p.swap_bars,
+            );
             let ai_ex = example_from_spec(
                 &ai_spec.id,
                 &ai_spec,
@@ -290,7 +323,11 @@ fn main() -> Result<()> {
                 ai_p.recipe,
                 stretch_pct,
                 kd,
-                Label { good: 1, issues: vec![], source: "ai".into() },
+                Label {
+                    good: 1,
+                    issues: vec![],
+                    source: "ai".into(),
+                },
             );
 
             let t1 = Instant::now();
@@ -322,7 +359,10 @@ fn main() -> Result<()> {
     }
 
     cands.sort_by(|a, b| b.critic_good.total_cmp(&a.critic_good));
-    println!("Evaluated {} syncable pairs with neural Plan+Critic", cands.len());
+    println!(
+        "Evaluated {} syncable pairs with neural Plan+Critic",
+        cands.len()
+    );
 
     // Render top distinct-song mixes that pass drift/lag checks
     let mut used_a: HashSet<usize> = HashSet::new();
@@ -343,7 +383,12 @@ fn main() -> Result<()> {
         let sb = load_stems(stems_dir, tb)?;
 
         let mut spec = cand.ai_spec.clone();
-        spec.id = format!("ai_mix{:02}_{}_{}", rendered_count + 1, &ta.id[..6], &tb.id[..6]);
+        spec.id = format!(
+            "ai_mix{:02}_{}_{}",
+            rendered_count + 1,
+            &ta.id[..6],
+            &tb.id[..6]
+        );
         let pair = sa.lufs().min(sb.lufs());
         let ga = (STATION_LUFS - sa.lufs()).min(0.0);
         let gb = (STATION_LUFS - sb.lufs()).min(0.0);
@@ -351,24 +396,33 @@ fn main() -> Result<()> {
         spec.b.trim_db += gb - (pair - sb.lufs());
 
         let t_ren = Instant::now();
-        let rendered = match sone_render::render_with(&spec, &sa, &sb, &sone_render::RenderOptions::default()) {
-            Ok(r) => r,
-            Err(e) => {
-                println!("Render err {} ({} -> {}): {e:#}", spec.id, ta.id, tb.id);
-                continue;
-            }
-        };
+        let rendered =
+            match sone_render::render_with(&spec, &sa, &sb, &sone_render::RenderOptions::default())
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    println!("Render err {} ({} -> {}): {e:#}", spec.id, ta.id, tb.id);
+                    continue;
+                }
+            };
         let render_s = t_ren.elapsed().as_secs_f64();
         let drift = rendered.report.drift_ms();
         let lag = rendered.report.lag_ms();
         if drift.abs() > sone_render::MAX_DRIFT_MS || lag.abs() > sone_render::MAX_LAG_MS {
-            println!("Skip {} (drift={:+.1}ms, lag={:+.1}ms)", spec.id, drift, lag);
+            println!(
+                "Skip {} (drift={:+.1}ms, lag={:+.1}ms)",
+                spec.id, drift, lag
+            );
             continue;
         }
 
         let wav_path = out_dir.join(format!("{}.wav", spec.id));
-        files::write_wav16(&wav_path, &rendered.audio).with_context(|| format!("writing {}", wav_path.display()))?;
-        std::fs::write(out_dir.join(format!("{}.spec.json", spec.id)), serde_json::to_string_pretty(&[&spec])?)?;
+        files::write_wav16(&wav_path, &rendered.audio)
+            .with_context(|| format!("writing {}", wav_path.display()))?;
+        std::fs::write(
+            out_dir.join(format!("{}.spec.json", spec.id)),
+            serde_json::to_string_pretty(&[&spec])?,
+        )?;
 
         println!(
             "RENDERED {} | {} ({:.1} BPM {}) -> {} ({:.1} BPM {}) | AI={:?} (p={:.2}, rule={:?}) | Critic={:.3} | drift={:+.1}ms lag={:+.1}ms | AI {:.1}+{:.1}ms, render {:.2}s",
@@ -417,7 +471,14 @@ fn main() -> Result<()> {
         rendered_count += 1;
     }
 
-    std::fs::write(out_dir.join("ai_summary.json"), serde_json::to_string_pretty(&summaries)?)?;
-    println!("Wrote {} AI-planned mixes to {}", rendered_count, out_dir.display());
+    std::fs::write(
+        out_dir.join("ai_summary.json"),
+        serde_json::to_string_pretty(&summaries)?,
+    )?;
+    println!(
+        "Wrote {} AI-planned mixes to {}",
+        rendered_count,
+        out_dir.display()
+    );
     Ok(())
 }

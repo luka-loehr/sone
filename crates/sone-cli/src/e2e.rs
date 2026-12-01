@@ -9,7 +9,9 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use sone_analysis::{SongAnalyzer, measure::Block, structure::Beats};
-use sone_beats::grid::{FPS, Grid, OnsetEnvelope, Votes, autocorrelation_period, fit_grid, median_period, prob_at};
+use sone_beats::grid::{
+    FPS, Grid, OnsetEnvelope, Votes, autocorrelation_period, fit_grid, median_period, prob_at,
+};
 use sone_core::{Label, Points, Recipe, Shape, Spec, Stem};
 use sone_dsp::Stretcher;
 use sone_infer::{
@@ -42,8 +44,18 @@ pub fn decode_audio_44k(path: &Path) -> Result<Vec<[f32; 2]>> {
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
-        .with_context(|| format!("probing {} (supported: 44.1 kHz WAV or FLAC)", path.display()))?;
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .with_context(|| {
+            format!(
+                "probing {} (supported: 44.1 kHz WAV or FLAC)",
+                path.display()
+            )
+        })?;
     let mut format = probed.format;
     let track = format.default_track().context("no audio track found")?;
     let track_id = track.id;
@@ -71,9 +83,11 @@ pub fn decode_audio_44k(path: &Path) -> Result<Vec<[f32; 2]>> {
         let decoded = decoder.decode(&packet)?;
         let spec = *decoded.spec();
         let ch = spec.channels.count();
+        ensure!(ch >= 1, "{}: audio track has 0 channels", path.display());
         let frames = decoded.frames();
+        let needed_samples = decoded.capacity() * ch;
         let b = buf.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
-        if (b.capacity() as u64) < decoded.capacity() as u64 {
+        if b.capacity() < needed_samples {
             *b = SampleBuffer::new(decoded.capacity() as u64, spec);
         }
         b.copy_interleaved_ref(decoded);
@@ -85,7 +99,11 @@ pub fn decode_audio_44k(path: &Path) -> Result<Vec<[f32; 2]>> {
             out.push([l, r]);
         }
     }
-    ensure!(!out.is_empty(), "{}: decoded 0 audio frames", path.display());
+    ensure!(
+        !out.is_empty(),
+        "{}: decoded 0 audio frames",
+        path.display()
+    );
     Ok(out)
 }
 
@@ -104,25 +122,34 @@ fn peaks(p: &[f32], thr: f32, min_dist: usize) -> Vec<usize> {
     }
     let mut out: Vec<usize> = Vec::new();
     for idx in cands {
-        if let Some(&last) = out.last() {
-            if idx - last < min_dist {
-                if p[idx] > p[last] {
-                    *out.last_mut().unwrap() = idx;
-                }
-                continue;
+        if let Some(&last) = out.last()
+            && idx - last < min_dist
+        {
+            if p[idx] > p[last] {
+                *out.last_mut().unwrap() = idx;
             }
+            continue;
         }
         out.push(idx);
     }
     out
 }
 
-fn fit_neuro_symbolic_beats(mono: &[f32], beat_probs: &[f32], down_probs: &[f32], duration_s: f64) -> Beats {
+fn fit_neuro_symbolic_beats(
+    mono: &[f32],
+    beat_probs: &[f32],
+    down_probs: &[f32],
+    duration_s: f64,
+) -> Beats {
     let mut env = OnsetEnvelope::new(44_100);
     env.push(mono);
     let dur_f = duration_s as f32;
     let span = (dur_f.min(4.0), (dur_f - 2.0).max(dur_f.min(8.0)));
-    let votes = Votes { t0: 0.0, beat: beat_probs, down: down_probs };
+    let votes = Votes {
+        t0: 0.0,
+        beat: beat_probs,
+        down: down_probs,
+    };
 
     let raw_peaks = peaks(beat_probs, 0.32, 10);
     let net_beats: Vec<f32> = raw_peaks.iter().map(|&i| i as f32 / FPS).collect();
@@ -207,7 +234,11 @@ fn fit_neuro_symbolic_beats(mono: &[f32], beat_probs: &[f32], down_probs: &[f32]
                 covered_w += pw;
             }
         }
-        let rec = if eval_peaks.is_empty() { prec } else { covered_w / total_peak_w };
+        let rec = if eval_peaks.is_empty() {
+            prec
+        } else {
+            covered_w / total_peak_w
+        };
         let f1_net = 2.0 * prec * rec / (prec + rec + 1e-6);
         let bpm_g = 60.0 / g.period;
         let tempo_prior = 0.08 * (-0.5 * ((bpm_g / 115.0).log2() / 0.75).powi(2)).exp();
@@ -217,7 +248,11 @@ fn fit_neuro_symbolic_beats(mono: &[f32], beat_probs: &[f32], down_probs: &[f32]
         }
     }
 
-    let grid = best.map(|(_, g)| g).unwrap_or(Grid { period: 0.5, phase: 0.0, down: 0 });
+    let grid = best.map(|(_, g)| g).unwrap_or(Grid {
+        period: 0.5,
+        phase: 0.0,
+        down: 0,
+    });
     let (bt, dt) = grid.beats(0.0, dur_f);
     let flagged: Vec<(f64, bool)> = bt
         .into_iter()
@@ -251,7 +286,9 @@ fn sustained_b_vocal_u(b_beats: &[Vec<f32>], b_earliest: f64) -> f64 {
         }
         let first_ok = b_beats[idx].first().copied().unwrap_or(-60.0) > -17.5;
         let all_sung = (0..4).all(|w| b_beats[idx + w].get(7).copied().unwrap_or(0.0) >= 0.5);
-        let loud_cnt = (0..4).filter(|&w| b_beats[idx + w].first().copied().unwrap_or(-60.0) > -17.5).count();
+        let loud_cnt = (0..4)
+            .filter(|&w| b_beats[idx + w].first().copied().unwrap_or(-60.0) > -17.5)
+            .count();
         if first_ok && all_sung && loud_cnt >= 3 {
             return u_beat;
         }
@@ -319,7 +356,11 @@ fn apply_cortex_lanes(
             let j = -A_BEFORE + idx as i64;
             let u = (j as f64 + 0.5) / 4.0;
             let mut ga = clean_gain(row[k]);
-            let mut gb = if u < handoff_u - 0.05 { 0.0 } else { clean_gain(row[4 + k]) };
+            let mut gb = if u < handoff_u - 0.05 {
+                0.0
+            } else {
+                clean_gain(row[4 + k])
+            };
             if recipe == Recipe::VoiceOverBeat {
                 if u < handoff_u - 0.05 {
                     if stem != Stem::Vocals {
@@ -383,7 +424,9 @@ fn splice_masters(
     let sr = 44_100.0;
     let ga = 10.0f64.powf(a_gain_db / 20.0) as f32;
     let gb = 10.0f64.powf(b_gain_db / 20.0) as f32;
-    let a_from = ((rendered.a_zero_s + spec.clip[0] * rendered.bar_s) * sr).round().max(0.0) as usize;
+    let a_from = ((rendered.a_zero_s + spec.clip[0] * rendered.bar_s) * sr)
+        .round()
+        .max(0.0) as usize;
     let seam = SEAM.min(rendered.audio.len() / 4);
 
     let a_lead_start = match window_s {
@@ -393,14 +436,21 @@ fn splice_masters(
     let a_end = a_from.min(raw_a.len());
     let mut out: Vec<[f32; 2]> = Vec::new();
     if a_lead_start < a_end {
-        out.extend(raw_a[a_lead_start..a_end].iter().map(|&f| [f[0] * ga, f[1] * ga]));
+        out.extend(
+            raw_a[a_lead_start..a_end]
+                .iter()
+                .map(|&f| [f[0] * ga, f[1] * ga]),
+        );
     }
 
     for (i, &cf) in rendered.audio.iter().enumerate() {
         if i < seam && a_end + i < raw_a.len() {
             let w = 0.5 * (1.0 - (std::f32::consts::PI * i as f32 / seam as f32).cos());
             let af = raw_a[a_end + i];
-            out.push([af[0] * ga * (1.0 - w) + cf[0] * w, af[1] * ga * (1.0 - w) + cf[1] * w]);
+            out.push([
+                af[0] * ga * (1.0 - w) + cf[0] * w,
+                af[1] * ga * (1.0 - w) + cf[1] * w,
+            ]);
         } else {
             out.push(cf);
         }
@@ -408,7 +458,12 @@ fn splice_masters(
 
     let bar_b = rendered.bar_s / rendered.ratio;
     let u_seam = spec.clip[1] - seam as f64 / sr / rendered.bar_s;
-    let seg = spec.b.segments.iter().rev().find(|s| s.u0 <= u_seam && s.u1.is_none_or(|u1| u_seam < u1));
+    let seg = spec
+        .b
+        .segments
+        .iter()
+        .rev()
+        .find(|s| s.u0 <= u_seam && s.u1.is_none_or(|u1| u_seam < u1));
     let bars_b = seg.map_or(u_seam, |s| s.src + (u_seam - s.u0));
     let b_resume = ((rendered.b_zero_s + bars_b * bar_b) * sr).round().max(0.0) as usize;
 
@@ -420,7 +475,11 @@ fn splice_masters(
         let mut b_tail: Vec<[f32; 2]> = Vec::with_capacity(want_out + seam);
         if (rendered.ratio - 1.0).abs() < 1e-3 {
             let end_b = (b_resume + want_out).min(raw_b.len());
-            b_tail.extend(raw_b[b_resume..end_b].iter().map(|&bf| [bf[0] * gb, bf[1] * gb]));
+            b_tail.extend(
+                raw_b[b_resume..end_b]
+                    .iter()
+                    .map(|&bf| [bf[0] * gb, bf[1] * gb]),
+            );
         } else {
             let mut stretcher = Stretcher::new(rendered.ratio);
             let mut read = b_resume;
@@ -428,7 +487,10 @@ fn splice_masters(
             while b_tail.len() < want_out && read + 2048 <= raw_b.len() {
                 let p = (b_tail.len() as f64 / glide_frames.max(1) as f64).min(1.0);
                 stretcher.set_ratio(rendered.ratio + (1.0 - rendered.ratio) * p);
-                let chunk: Vec<f32> = raw_b[read..read + 2048].iter().flat_map(|f| [f[0] * gb, f[1] * gb]).collect();
+                let chunk: Vec<f32> = raw_b[read..read + 2048]
+                    .iter()
+                    .flat_map(|f| [f[0] * gb, f[1] * gb])
+                    .collect();
                 let made = stretcher.process(&chunk);
                 b_tail.extend(made.as_chunks::<2>().0.iter().copied());
                 read += 2048;
@@ -443,7 +505,8 @@ fn splice_masters(
                 let w = 0.5 * (1.0 - (std::f32::consts::PI * i as f32 / seam as f32).cos());
                 let cf = out[clip_tail_start + i];
                 let bf = b_tail[i];
-                out[clip_tail_start + i] = [cf[0] * (1.0 - w) + bf[0] * w, cf[1] * (1.0 - w) + bf[1] * w];
+                out[clip_tail_start + i] =
+                    [cf[0] * (1.0 - w) + bf[0] * w, cf[1] * (1.0 - w) + bf[1] * w];
             }
             let take_end = b_tail.len().min(want_out);
             out.extend_from_slice(&b_tail[seam..take_end]);
@@ -478,7 +541,11 @@ fn analyze_track(
     cochlea.separate(&mut stems_ws, &left, &right, chunk, overlap, &mut sep);
 
     let mono_stems: Vec<Vec<f32>> = (0..4)
-        .map(|s| (0..n).map(|i| 0.5 * (sep[s][0][i] + sep[s][1][i])).collect())
+        .map(|s| {
+            (0..n)
+                .map(|i| 0.5 * (sep[s][0][i] + sep[s][1][i]))
+                .collect()
+        })
         .collect();
     let mut analyzer = SongAnalyzer::new(id, beats, duration_s);
     for i in (0..n).step_by(16_384) {
@@ -490,8 +557,11 @@ fn analyze_track(
             other: &mono_stems[3][i..j],
         });
     }
-    let song = analyzer.finish().with_context(|| format!("analyzing {id}"))?;
-    let stems_arr: [Vec<[f32; 2]>; 4] = std::array::from_fn(|s| (0..n).map(|i| [sep[s][0][i], sep[s][1][i]]).collect());
+    let song = analyzer
+        .finish()
+        .with_context(|| format!("analyzing {id}"))?;
+    let stems_arr: [Vec<[f32; 2]>; 4] =
+        std::array::from_fn(|s| (0..n).map(|i| [sep[s][0][i], sep[s][1][i]]).collect());
     let lufs = MemoryStems::measure_lufs(&stems_arr);
     let mem = MemoryStems {
         id: id.to_string(),
@@ -507,30 +577,54 @@ fn analyze_track(
 /// `sone transition <song_a.wav|flac> <song_b.wav|flac> --model <model.safetensors> --out <mix.wav> [--window-s SECONDS] [--spec FILE.json]`
 pub fn transition(args: Args) -> Result<()> {
     let [path_a, path_b] = args.words.as_slice() else {
-        bail!("usage: sone transition <song_a.wav|flac> <song_b.wav|flac> --model <model.safetensors> --out <mix.wav> [--window-s SECONDS] [--spec FILE.json]");
+        bail!(
+            "usage: sone transition <song_a.wav|flac> <song_b.wav|flac> --model <model.safetensors> --out <mix.wav> [--window-s SECONDS] [--spec FILE.json]"
+        );
     };
     let model_path = args.path("model")?;
     let out_path = args.path("out")?;
     let window_s: Option<f64> = args.get("window-s")?;
+    if let Some(sec) = window_s {
+        ensure!(
+            sec.is_finite() && sec >= 0.0,
+            "--window-s must be a non-negative finite number, got {sec}"
+        );
+    }
     let spec_out = args.opt_path("spec");
 
     let t0 = Instant::now();
-    let bytes = std::fs::read(&model_path).with_context(|| format!("reading {}", model_path.display()))?;
+    let bytes =
+        std::fs::read(&model_path).with_context(|| format!("reading {}", model_path.display()))?;
     let sone = Sone::load(WeightFile::from_vec(bytes)?)?;
 
     let pa = Path::new(path_a);
     let pb = Path::new(path_b);
-    let id_a = pa.file_stem().and_then(|s| s.to_str()).unwrap_or("song_a").to_string();
-    let id_b = pb.file_stem().and_then(|s| s.to_str()).unwrap_or("song_b").to_string();
+    let id_a = pa
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("song_a")
+        .to_string();
+    let id_b = pb
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("song_b")
+        .to_string();
 
-    eprintln!("Decoding and analyzing Deck A ({}) & Deck B ({})...", pa.display(), pb.display());
+    eprintln!(
+        "Decoding and analyzing Deck A ({}) & Deck B ({})...",
+        pa.display(),
+        pb.display()
+    );
     let (raw_a, raw_b) = (decode_audio_44k(pa)?, decode_audio_44k(pb)?);
     let tymp = &sone.tympanum;
     let coch = &sone.cochlea;
     let (res_a, res_b) = std::thread::scope(|sc| {
         let ha = sc.spawn(|| analyze_track(&id_a, raw_a, tymp, coch));
         let hb = sc.spawn(|| analyze_track(&id_b, raw_b, tymp, coch));
-        (ha.join().expect("Deck A thread panicked"), hb.join().expect("Deck B thread panicked"))
+        (
+            ha.join().expect("Deck A thread panicked"),
+            hb.join().expect("Deck B thread panicked"),
+        )
     });
     let (raw_a, table_a, mem_a) = res_a?;
     let (raw_b, table_b, mem_b) = res_b?;
@@ -555,7 +649,9 @@ pub fn transition(args: Args) -> Result<()> {
             break;
         }
     }
-    let rule_plan = found_plan.context("tracks do not share a compatible tempo within ±9.5% stretch (or 2:1 / 1:2 half-time lock)")?;
+    let rule_plan = found_plan.context(
+        "tracks do not share a compatible tempo within ±9.5% stretch (or 2:1 / 1:2 half-time lock)",
+    )?;
 
     let kd = key_distance(&table_a.camelot, &table_b.camelot);
     let rec = recipe_of(&rule_plan.spec);
@@ -568,7 +664,11 @@ pub fn transition(args: Args) -> Result<()> {
         rec,
         stretch_pct,
         kd,
-        Label { good: 1, issues: vec![], source: "cli".into() },
+        Label {
+            good: 1,
+            issues: vec![],
+            source: "cli".into(),
+        },
     );
 
     let mut beat_ws = BeatWorkspace::default();
@@ -581,7 +681,14 @@ pub fn transition(args: Args) -> Result<()> {
         let cand_r = RECIPE_ORDER[ri];
         for sb_delta in [0.0f32, -2.0, 2.0] {
             let cand_start = (ai_p.start_bars + sb_delta).clamp(4.0, 16.0);
-            let cand_spec = apply_cortex_lanes(&rule_plan.spec, &base_ex.b_beats, &ai_p.lanes, cand_r, cand_start, ai_p.swap_bars);
+            let cand_spec = apply_cortex_lanes(
+                &rule_plan.spec,
+                &base_ex.b_beats,
+                &ai_p.lanes,
+                cand_r,
+                cand_start,
+                ai_p.swap_bars,
+            );
             let cand_ex = example_from_spec(
                 &cand_spec.id,
                 &cand_spec,
@@ -590,13 +697,20 @@ pub fn transition(args: Args) -> Result<()> {
                 cand_r,
                 stretch_pct,
                 kd,
-                Label { good: 1, issues: vec![], source: "cli".into() },
+                Label {
+                    good: 1,
+                    issues: vec![],
+                    source: "cli".into(),
+                },
             );
             let crit = sone.cingulate.cingulate(&mut beat_ws, &cand_ex);
             let worst_defect = crit.issues.iter().map(|&(_, p)| p).fold(0.0f32, f32::max);
             let stretch_pen = 0.008 * (stretch_pct.abs() - 2.5).max(0.0);
             let key_pen = if kd >= 2 { 0.03 } else { 0.0 };
-            let rank = crit.good + 0.12 * ai_p.recipe_probs[ri] - 0.25 * worst_defect - stretch_pen - key_pen;
+            let rank = crit.good + 0.12 * ai_p.recipe_probs[ri]
+                - 0.25 * worst_defect
+                - stretch_pen
+                - key_pen;
             if best_cand.as_ref().is_none_or(|(bs, _, _, _)| rank > *bs) {
                 best_cand = Some((rank, cand_spec, cand_r, crit.good));
             }
@@ -611,7 +725,9 @@ pub fn transition(args: Args) -> Result<()> {
     spec.b.trim_db += b_gain_db - (pair_lufs - mem_b.lufs());
 
     let rendered = sone_render::render_with(&spec, &mem_a, &mem_b, &RenderOptions::default())?;
-    let master = splice_masters(&raw_a, &raw_b, a_gain_db, b_gain_db, &rendered, &spec, window_s);
+    let master = splice_masters(
+        &raw_a, &raw_b, a_gain_db, b_gain_db, &rendered, &spec, window_s,
+    );
 
     if let Some(parent) = out_path.parent()
         && !parent.as_os_str().is_empty()
@@ -649,9 +765,14 @@ pub fn stems(args: Args) -> Result<()> {
     let out_dir = args.path("out")?;
     std::fs::create_dir_all(&out_dir)?;
 
-    let bytes = std::fs::read(&model_path).with_context(|| format!("reading {}", model_path.display()))?;
+    let bytes =
+        std::fs::read(&model_path).with_context(|| format!("reading {}", model_path.display()))?;
     let wf = WeightFile::from_vec(bytes)?;
-    let cochlea = if wf.metadata.contains_key("organs") {
+    let is_bundle = matches!(
+        wf.metadata.get("model").map(String::as_str),
+        Some("sone" | "bundle")
+    ) || wf.metadata.contains_key("organs");
+    let cochlea = if is_bundle {
         Sone::load(wf)?.cochlea
     } else {
         Cochlea::load(wf)?

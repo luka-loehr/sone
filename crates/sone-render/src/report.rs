@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use sone_core::Stem;
 use serde::{Deserialize, Serialize};
+use sone_core::Stem;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
@@ -44,7 +44,9 @@ impl Report {
 
     /// How far B's drums move against A's from the first to the second half of the blend, ms.
     pub fn drift_ms(&self) -> f64 {
-        self.align.as_ref().map_or(0.0, |a| a.second_half.0 - a.first_half.0)
+        self.align
+            .as_ref()
+            .map_or(0.0, |a| a.second_half.0 - a.first_half.0)
     }
 }
 

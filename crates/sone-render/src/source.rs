@@ -20,7 +20,13 @@ pub struct BeatGrid {
 
 impl BeatGrid {
     pub fn from_analysis(a: &sone_core::TrackAnalysis) -> Self {
-        BeatGrid { beats: a.beats.clone(), beat_idx: a.beat_idx.clone(), bar_phase: a.bar_phase, beat_s: a.beat_s, bars: None }
+        BeatGrid {
+            beats: a.beats.clone(),
+            beat_idx: a.beat_idx.clone(),
+            bar_phase: a.bar_phase,
+            beat_s: a.beat_s,
+            bars: None,
+        }
     }
 
     /// The grid of a beat table: its beats have no gaps, its bar lines are taken as they are
@@ -31,7 +37,13 @@ impl BeatGrid {
             beat_idx: (0..t.times.len() as i64).collect(),
             bar_phase: t.bars.first().map_or(0, |&b| (b % 4) as u8),
             beat_s: t.beat_s,
-            bars: Some(t.bars.iter().copied().filter(|&b| b < t.times.len()).collect()),
+            bars: Some(
+                t.bars
+                    .iter()
+                    .copied()
+                    .filter(|&b| b < t.times.len())
+                    .collect(),
+            ),
         }
     }
 
@@ -40,7 +52,9 @@ impl BeatGrid {
         if let Some(bars) = &self.bars {
             return bars.clone();
         }
-        (0..self.beats.len()).filter(|&i| self.beat_idx[i].rem_euclid(4) == i64::from(self.bar_phase)).collect()
+        (0..self.beats.len())
+            .filter(|&i| self.beat_idx[i].rem_euclid(4) == i64::from(self.bar_phase))
+            .collect()
     }
 }
 
@@ -119,7 +133,11 @@ impl StemSource for MemoryStems {
         let src = &self.stems[stem_index(stem)];
         for (k, o) in out.iter_mut().enumerate() {
             let i = start + k as i64;
-            *o = if i >= 0 && (i as usize) < src.len() { src[i as usize] } else { [0.0; 2] };
+            *o = if i >= 0 && (i as usize) < src.len() {
+                src[i as usize]
+            } else {
+                [0.0; 2]
+            };
         }
     }
     fn beats(&self) -> &BeatGrid {

@@ -73,7 +73,9 @@ impl PvStretcher {
         let inv = planner.plan_fft_inverse(N);
         let scratch = vec![Complex::default(); fwd.get_scratch_len().max(inv.get_scratch_len())];
         let time_buf = inv.make_output_vec();
-        let window = (0..N).map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos()).collect();
+        let window = (0..N)
+            .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos())
+            .collect();
         let first = -(HALF / HA) - 1;
         PvStretcher {
             ratio,
@@ -148,7 +150,11 @@ impl PvStretcher {
     }
 
     fn known(&self) -> i64 {
-        if self.finished { i64::MAX / 4 } else { self.detector.done_until().min(self.input_len) }
+        if self.finished {
+            i64::MAX / 4
+        } else {
+            self.detector.done_until().min(self.input_len)
+        }
     }
 
     #[inline]
@@ -167,8 +173,11 @@ impl PvStretcher {
             let a = self.k * HA;
             let can_frame = self.known() >= a + HALF + HA;
             // Output before the next frame's first sample is final.
-            let final_until =
-                if self.have_prev { (self.o_prev + HA as f64 * self.ratio).round() as i64 - HALF } else { i64::MIN };
+            let final_until = if self.have_prev {
+                (self.o_prev + HA as f64 * self.ratio).round() as i64 - HALF
+            } else {
+                i64::MIN
+            };
             while self.emitted < final_until && limit.is_none_or(|l| self.emitted < l) {
                 out.push(self.emit());
             }
@@ -189,12 +198,23 @@ impl PvStretcher {
     fn emit(&mut self) -> [f32; 2] {
         let o = self.emitted;
         let i = (o - self.out_base) as usize;
-        let (v, w) = (self.acc.get(i).copied().unwrap_or([0.0; 2]), self.wsum.get(i).copied().unwrap_or(0.0));
-        let mut y = if w > 1e-9 { [v[0] / w, v[1] / w] } else { [0.0, 0.0] };
+        let (v, w) = (
+            self.acc.get(i).copied().unwrap_or([0.0; 2]),
+            self.wsum.get(i).copied().unwrap_or(0.0),
+        );
+        let mut y = if w > 1e-9 {
+            [v[0] / w, v[1] / w]
+        } else {
+            [0.0, 0.0]
+        };
         while self.verbatim.front().is_some_and(|r| r.1 + V_XF <= o) {
             self.verbatim.pop_front();
         }
-        if let Some(&(s, e, off)) = self.verbatim.iter().find(|r| r.0 - V_XF <= o && o < r.1 + V_XF) {
+        if let Some(&(s, e, off)) = self
+            .verbatim
+            .iter()
+            .find(|r| r.0 - V_XF <= o && o < r.1 + V_XF)
+        {
             let g = if o < s {
                 0.5 - 0.5 * (std::f64::consts::PI * (o - (s - V_XF)) as f64 / V_XF as f64).cos()
             } else if o >= e {
@@ -203,7 +223,10 @@ impl PvStretcher {
                 1.0
             };
             let x = self.at(o + off);
-            y = [(1.0 - g) * y[0] + g * f64::from(x[0]), (1.0 - g) * y[1] + g * f64::from(x[1])];
+            y = [
+                (1.0 - g) * y[0] + g * f64::from(x[0]),
+                (1.0 - g) * y[1] + g * f64::from(x[1]),
+            ];
         }
         self.emitted += 1;
         [y[0] as f32, y[1] as f32]
@@ -211,7 +234,11 @@ impl PvStretcher {
 
     fn frame(&mut self) {
         let a = self.k * HA;
-        let o = if self.have_prev { self.o_prev + HA as f64 * self.ratio } else { a as f64 * self.ratio };
+        let o = if self.have_prev {
+            self.o_prev + HA as f64 * self.ratio
+        } else {
+            a as f64 * self.ratio
+        };
         let c = o.round() as i64;
         let hs = (c - self.c_prev) as f64;
         // Strong attacks this frame's window reaches: the first one at or after the centre
@@ -251,7 +278,9 @@ impl PvStretcher {
         }
         let mut sp = [self.fwd.make_output_vec(), self.fwd.make_output_vec()];
         for c_ in 0..2 {
-            self.fwd.process_with_scratch(&mut xs[c_], &mut sp[c_], &mut self.scratch).expect("fft");
+            self.fwd
+                .process_with_scratch(&mut xs[c_], &mut sp[c_], &mut self.scratch)
+                .expect("fft");
         }
         let nb = N / 2 + 1;
         let mid: Vec<Complex<f64>> = (0..nb).map(|k| (sp[0][k] + sp[1][k]) * 0.5).collect();
@@ -328,7 +357,9 @@ impl PvStretcher {
             }
             sp[c_][0].im = 0.0;
             sp[c_][nb - 1].im = 0.0;
-            self.inv.process_with_scratch(&mut sp[c_], &mut self.time_buf, &mut self.scratch).expect("ifft");
+            self.inv
+                .process_with_scratch(&mut sp[c_], &mut self.time_buf, &mut self.scratch)
+                .expect("ifft");
             // Positions before `out_base` were handed out already (or lie before the output's start).
             for (i, w) in self.window.iter().enumerate() {
                 let idx = start + i as i64 - self.out_base;

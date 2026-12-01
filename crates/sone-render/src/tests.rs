@@ -14,7 +14,10 @@ const SR: f64 = 44100.0;
 fn song(bpm: f64, secs: f64, drum_delay: f64) -> MemoryStems {
     let n = (secs * SR) as usize;
     let beat = 60.0 / bpm;
-    let beats: Vec<f64> = (0..).map(|k| 0.5 + k as f64 * beat).take_while(|&t| t < secs - 0.5).collect();
+    let beats: Vec<f64> = (0..)
+        .map(|k| 0.5 + k as f64 * beat)
+        .take_while(|&t| t < secs - 0.5)
+        .collect();
     let beat_idx: Vec<i64> = (0..beats.len() as i64).collect();
     let mut drums = vec![[0.0f32; 2]; n];
     for &t in &beats {
@@ -27,13 +30,21 @@ fn song(bpm: f64, secs: f64, drum_delay: f64) -> MemoryStems {
             }
         }
     }
-    let vocals: Vec<[f32; 2]> = (0..n).map(|i| [i as f32 / n as f32, -(i as f32) / n as f32]).collect();
+    let vocals: Vec<[f32; 2]> = (0..n)
+        .map(|i| [i as f32 / n as f32, -(i as f32) / n as f32])
+        .collect();
     let stems = [vocals, drums, vec![[0.0; 2]; n], vec![[0.25, 0.25]; n]];
     let lufs = MemoryStems::measure_lufs(&stems);
     MemoryStems {
         id: format!("song{bpm}"),
         stems,
-        grid: BeatGrid { beats, beat_idx, bar_phase: 0, beat_s: beat, bars: None },
+        grid: BeatGrid {
+            beats,
+            beat_idx,
+            bar_phase: 0,
+            beat_s: beat,
+            bars: None,
+        },
         lufs,
         clean_vocals: true,
         leak_free: true,
@@ -50,7 +61,18 @@ fn segments_are_spliced_from_the_right_bars() {
     let beat = 0.5;
     let bar = 4.0 * beat * SR; // 88200
     // Ruler 0..4 bars: bars 0-1 from the song's bar 8, bars 2-3 from its bar 20.
-    let segs = [Segment { u0: 0.0, u1: Some(2.0), src: 8.0 }, Segment { u0: 2.0, u1: None, src: 20.0 }];
+    let segs = [
+        Segment {
+            u0: 0.0,
+            u1: Some(2.0),
+            src: 8.0,
+        },
+        Segment {
+            u0: 2.0,
+            u1: None,
+            src: 20.0,
+        },
+    ];
     let t_anchor = 1.0;
     let x = assemble(&s, Stem::Vocals, t_anchor, beat, &segs, 0.0, 4.0, 4.0);
     assert_eq!(x.len(), 4 * bar as usize);
@@ -71,7 +93,11 @@ fn segments_are_spliced_from_the_right_bars() {
     // Halfway through: old * cos + new * sin (equal power).
     let w = std::f64::consts::FRAC_PI_2 * 132.0 / 263.0;
     let want = (s0 + d0 - 132) as f64 / n as f64 * w.cos() + (s1 - 132) as f64 / n as f64 * w.sin();
-    assert!((f64::from(x[d0 - 132][0]) - want).abs() < 1e-6, "{} vs {want}", x[d0 - 132][0]);
+    assert!(
+        (f64::from(x[d0 - 132][0]) - want).abs() < 1e-6,
+        "{} vs {want}",
+        x[d0 - 132][0]
+    );
     let _ = new;
 }
 
@@ -94,7 +120,18 @@ fn deck_applies_lanes_gain_and_raw() {
     assert!(out.total[2 * bar + 60000][0].abs() < 1e-6);
     assert_eq!(out.lanes[&Stem::Vocals][500], 0.0);
     // Raw: every stem as it is.
-    let raw = build_deck(&s, 1.0, 0.5, &d, 0.0, 3.0, Build { raw: true, ..Build::default() });
+    let raw = build_deck(
+        &s,
+        1.0,
+        0.5,
+        &d,
+        0.0,
+        3.0,
+        Build {
+            raw: true,
+            ..Build::default()
+        },
+    );
     let v = s.stems[0][44100 + 60000][0];
     assert!((raw.total[60000][0] - (v + 0.25)).abs() < 1e-6);
 }
@@ -133,7 +170,10 @@ fn render_locks_b_to_a() {
         last_event: 0.0,
         swap_u: None,
         no_sync: false,
-        align_pairs: Some(AlignPairs { a: [-8.0, -4.0], b: [0.0, 4.0] }),
+        align_pairs: Some(AlignPairs {
+            a: [-8.0, -4.0],
+            b: [0.0, 4.0],
+        }),
         recipe: None,
         a: da,
         b: db,

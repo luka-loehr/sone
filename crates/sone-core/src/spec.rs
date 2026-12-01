@@ -252,7 +252,10 @@ impl Spec {
     /// Whether B's drums play under A's before the one (a sneak). When they only start on the one (B's voice
     /// over A's beat, A's outro under B's intro), the two beats never sound together and cannot drift apart.
     pub fn beats_overlap(&self) -> bool {
-        self.b.lanes.get(&Stem::Drums).is_none_or(|l| l.iter().any(|p| p[0] < 0.0 && p[1] > 0.0))
+        self.b
+            .lanes
+            .get(&Stem::Drums)
+            .is_none_or(|l| l.iter().any(|p| p[0] < 0.0 && p[1] > 0.0))
     }
 
     /// Every spec of a lab version file (`data/versions/S7.json`).
@@ -271,7 +274,8 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/versions");
         let mut n = 0;
         for v in ["S1", "S3", "S4", "S5", "S6", "S7"] {
-            let specs = Spec::load_all(&root.join(format!("{v}.json"))).unwrap_or_else(|e| panic!("{v}: {e}"));
+            let specs = Spec::load_all(&root.join(format!("{v}.json")))
+                .unwrap_or_else(|e| panic!("{v}: {e}"));
             assert!(specs.len() >= 10, "{v}");
             for s in &specs {
                 assert!(s.clip[0] < s.clip[1]);
@@ -284,9 +288,11 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/versions/S7.json");
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/versions/S7.json");
         let specs = Spec::load_all(&root).unwrap();
-        let again: Vec<Spec> = serde_json::from_str(&serde_json::to_string(&specs).unwrap()).unwrap();
+        let again: Vec<Spec> =
+            serde_json::from_str(&serde_json::to_string(&specs).unwrap()).unwrap();
         assert_eq!(specs, again);
     }
 }

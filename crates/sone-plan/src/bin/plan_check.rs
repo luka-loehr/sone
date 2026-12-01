@@ -23,7 +23,8 @@ fn lab_time(lab: &TrackAnalysis, bar: f64) -> f64 {
             } else if k < 0 {
                 lab.beat_idx[down[0]] as f64 + 4.0 * k as f64
             } else {
-                lab.beat_idx[*down.last().unwrap()] as f64 + 4.0 * (k - down.len() as i64 + 1) as f64
+                lab.beat_idx[*down.last().unwrap()] as f64
+                    + 4.0 * (k - down.len() as i64 + 1) as f64
             }
         };
         at(k) + (b - k as f64) * (at(k + 1) - at(k))
@@ -33,13 +34,17 @@ fn lab_time(lab: &TrackAnalysis, bar: f64) -> f64 {
         Some(i) if (lab.beat_idx[i] as f64 - number).abs() < 1e-9 => lab.beats[i],
         Some(0) => lab.beats[0] - (lab.beat_idx[0] as f64 - number) * lab.beat_s,
         Some(i) => lab.beats[i - 1] + (number - lab.beat_idx[i - 1] as f64) * lab.beat_s,
-        None => lab.beats[lab.beats.len() - 1] + (number - lab.beat_idx[lab.beats.len() - 1] as f64) * lab.beat_s,
+        None => {
+            lab.beats[lab.beats.len() - 1]
+                + (number - lab.beat_idx[lab.beats.len() - 1] as f64) * lab.beat_s
+        }
     }
 }
 
 /// The one of a deck, in bars of its song (the ruler's zero).
 fn one_bar(deck: &Deck) -> f64 {
-    deck.anchor_bar as f64 - deck.anchor_u * f64::from(deck.beats_per_bar) / 4.0 + f64::from(deck.beat_shift) / 4.0
+    deck.anchor_bar as f64 - deck.anchor_u * f64::from(deck.beats_per_bar) / 4.0
+        + f64::from(deck.beat_shift) / 4.0
 }
 
 /// Where deck A's voice leaves, in ruler bars: the last point of its lane at full level.
@@ -54,7 +59,10 @@ fn table_bar(t: &BeatTable, time: f64) -> f64 {
     let bar_t = |k: usize| -> f64 {
         match t.bars.get(k) {
             Some(&b) => beat_time(t, b as f64),
-            None => beat_time(t, (*t.bars.last().unwrap() + 4 * (k + 1 - t.bars.len())) as f64),
+            None => beat_time(
+                t,
+                (*t.bars.last().unwrap() + 4 * (k + 1 - t.bars.len())) as f64,
+            ),
         }
     };
     let mut k = 0;
@@ -68,8 +76,17 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let data = std::path::PathBuf::from(args.get(1).map_or("data", String::as_str));
     let version = args.get(2).map_or("S7", String::as_str);
-    let names: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("round0/data.json")).unwrap_or_else(|_| "{}".into()))?;
-    let name = |id: &str| names["tracks"][id]["name"].as_str().unwrap_or(id).chars().take(22).collect::<String>();
+    let names: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(data.join("round0/data.json")).unwrap_or_else(|_| "{}".into()),
+    )?;
+    let name = |id: &str| {
+        names["tracks"][id]["name"]
+            .as_str()
+            .unwrap_or(id)
+            .chars()
+            .take(22)
+            .collect::<String>()
+    };
     let rules = PairRules::load(&data.join("owner/pair_rules.json"))?;
     let mut tables: HashMap<String, BeatTable> = HashMap::new();
     for e in std::fs::read_dir(data.join("analysis/beats"))? {
@@ -81,13 +98,31 @@ fn main() -> Result<()> {
     }
     let specs = Spec::load_all(&data.join(format!("versions/{version}.json")))?;
     let mut same = [0usize; 4];
-    println!("{:4} {:46} {:>32} {:>22} {:>18} {:>16}", "", "pair", "recipe planner / hand", "one in A (bar)", "A's voice leaves", "one in B (bar)");
+    println!(
+        "{:4} {:46} {:>32} {:>22} {:>18} {:>16}",
+        "", "pair", "recipe planner / hand", "one in A (bar)", "A's voice leaves", "one in B (bar)"
+    );
     for hand in &specs {
         let (a, b) = (&tables[&hand.a.id], &tables[&hand.b.id]);
-        let p = match plan(a, b, &rules.apply(&hand.a.id, &hand.b.id, PlanOptions { id: hand.id.clone(), ..PlanOptions::default() })) {
+        let p = match plan(
+            a,
+            b,
+            &rules.apply(
+                &hand.a.id,
+                &hand.b.id,
+                PlanOptions {
+                    id: hand.id.clone(),
+                    ..PlanOptions::default()
+                },
+            ),
+        ) {
             Ok(p) => p,
             Err(e) => {
-                println!("{:4} {:46} no transition: {e}", hand.id, format!("{} → {}", name(&hand.a.id), name(&hand.b.id)));
+                println!(
+                    "{:4} {:46} no transition: {e}",
+                    hand.id,
+                    format!("{} → {}", name(&hand.a.id), name(&hand.b.id))
+                );
                 continue;
             }
         };
@@ -104,7 +139,9 @@ fn main() -> Result<()> {
         let hand_recipe = hand.recipe.unwrap_or(match hand.technique.as_str() {
             t if t.contains("schleicht") || t.contains("Intro aus B") => Recipe::Sneak,
             t if t.contains("Tempo-Sprung") => Recipe::Gap,
-            t if t.contains("Outro-Beat") || t.contains("Gitarren-Intro") => Recipe::OutroUnderIntro,
+            t if t.contains("Outro-Beat") || t.contains("Gitarren-Intro") => {
+                Recipe::OutroUnderIntro
+            }
             _ => Recipe::VoiceOverBeat,
         });
         let ok = [
@@ -145,6 +182,13 @@ fn main() -> Result<()> {
             }
         }
     }
-    println!("\nsame as the owner's version, of {}: recipe {}, one in A {}, A's voice leaves {}, one in B {}", specs.len(), same[0], same[1], same[2], same[3]);
+    println!(
+        "\nsame as the owner's version, of {}: recipe {}, one in A {}, A's voice leaves {}, one in B {}",
+        specs.len(),
+        same[0],
+        same[1],
+        same[2],
+        same[3]
+    );
     Ok(())
 }

@@ -4,13 +4,13 @@
 //! `sone_infer::config` lists, so a trained model runs without Burn.
 
 pub mod beat;
+pub mod cochlea;
 pub mod dsp;
-pub mod tympanum;
 pub mod export;
 pub mod layers;
-pub mod cochlea;
+pub mod tympanum;
 
 pub use beat::{BeatNet, BeatOut};
+pub use cochlea::{CochleaNet, CochleaOut};
 pub use dsp::Stft;
 pub use tympanum::{TympanumNet, TympanumOut};
-pub use cochlea::{CochleaNet, CochleaOut};

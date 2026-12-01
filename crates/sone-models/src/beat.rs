@@ -34,8 +34,16 @@ impl<B: Backend> Standardise<B> {
     /// Replace the statistics (after fitting them on the training set).
     pub fn set(&mut self, mean: &[f32], std: &[f32], device: &B::Device) {
         let n = mean.len();
-        self.mean = Param::from_tensor(Tensor::from_data(TensorData::new(mean.to_vec(), [n]), device)).set_require_grad(false);
-        self.std = Param::from_tensor(Tensor::from_data(TensorData::new(std.to_vec(), [n]), device)).set_require_grad(false);
+        self.mean = Param::from_tensor(Tensor::from_data(
+            TensorData::new(mean.to_vec(), [n]),
+            device,
+        ))
+        .set_require_grad(false);
+        self.std = Param::from_tensor(Tensor::from_data(
+            TensorData::new(std.to_vec(), [n]),
+            device,
+        ))
+        .set_require_grad(false);
     }
 
     fn forward<const D: usize>(&self, x: Tensor<B, D>) -> Tensor<B, D> {
@@ -91,7 +99,10 @@ impl<B: Backend> BeatNet<B> {
             pos_a: Param::from_tensor(uniform(&mut rng, [config.a_len, d], 0.02, device)),
             pos_b: Param::from_tensor(uniform(&mut rng, [config.b_len, d], 0.02, device)),
             layers: (0..config.layers)
-                .map(|_| EncoderLayer { attn: Attention::new(d, config.heads, device), ff: FeedForward::new(d, config.ff, device) })
+                .map(|_| EncoderLayer {
+                    attn: Attention::new(d, config.heads, device),
+                    ff: FeedForward::new(d, config.ff, device),
+                })
                 .collect(),
             norm: RmsNorm::new(d, device),
             head_recipe: plan.then(|| linear(d, RECIPES, true, device)),
@@ -107,7 +118,10 @@ impl<B: Backend> BeatNet<B> {
         let c = &self.config;
         let [n, _, _] = a.dims();
         let d = c.dim;
-        let tg = self.embed_g.forward(self.input_g.forward(g)).reshape([n, 1, d]);
+        let tg = self
+            .embed_g
+            .forward(self.input_g.forward(g))
+            .reshape([n, 1, d]);
         let ta = self.embed_a.forward(self.input_a.forward(a)) + self.pos_a.val().unsqueeze::<3>();
         let tb = self.embed_b.forward(self.input_b.forward(b)) + self.pos_b.val().unsqueeze::<3>();
         let mut x = Tensor::cat(vec![tg, ta, tb], 1);
@@ -118,17 +132,32 @@ impl<B: Backend> BeatNet<B> {
         let global = x.clone().narrow(1, 0, 1).reshape([n, d]);
         match c.kind {
             BeatKind::Cortex => BeatOut::Cortex {
-                recipe: self.head_recipe.as_ref().expect("plan").forward(global.clone()),
-                bars: self.head_bars.as_ref().expect("plan").forward(global) * sone_infer::config::BARS_SCALE as f64,
-                lanes: self.head_lanes.as_ref().expect("plan").forward(x.narrow(1, 1, c.a_len)),
+                recipe: self
+                    .head_recipe
+                    .as_ref()
+                    .expect("plan")
+                    .forward(global.clone()),
+                bars: self.head_bars.as_ref().expect("plan").forward(global)
+                    * sone_infer::config::BARS_SCALE as f64,
+                lanes: self
+                    .head_lanes
+                    .as_ref()
+                    .expect("plan")
+                    .forward(x.narrow(1, 1, c.a_len)),
             },
-            BeatKind::Cingulate => BeatOut::Cingulate(self.head.as_ref().expect("critic").forward(global)),
+            BeatKind::Cingulate => {
+                BeatOut::Cingulate(self.head.as_ref().expect("critic").forward(global))
+            }
         }
     }
 
     pub fn export(&self) -> Vec<NamedTensor> {
         let mut out = Vec::new();
-        for (name, s) in [("a", &self.input_a), ("b", &self.input_b), ("g", &self.input_g)] {
+        for (name, s) in [
+            ("a", &self.input_a),
+            ("b", &self.input_b),
+            ("g", &self.input_g),
+        ] {
             let (m, sd) = (s.mean.val(), s.std.val());
             out.push((format!("input.{name}_mean"), m.dims().to_vec(), t1(m)));
             out.push((format!("input.{name}_std"), sd.dims().to_vec(), t1(sd)));
@@ -144,8 +173,17 @@ impl<B: Backend> BeatNet<B> {
             attention(&mut out, &format!("layer{i}.attn"), &layer.attn);
             feed_forward(&mut out, &format!("layer{i}.ff"), &layer.ff);
         }
-        out.push(("norm".into(), vec![self.config.dim], t1(self.norm.gain.val())));
-        for (name, h) in [("head_recipe", &self.head_recipe), ("head_bars", &self.head_bars), ("head_lanes", &self.head_lanes), ("head", &self.head)] {
+        out.push((
+            "norm".into(),
+            vec![self.config.dim],
+            t1(self.norm.gain.val()),
+        ));
+        for (name, h) in [
+            ("head_recipe", &self.head_recipe),
+            ("head_bars", &self.head_bars),
+            ("head_lanes", &self.head_lanes),
+            ("head", &self.head),
+        ] {
             if let Some(h) = h {
                 lin(&mut out, name, h);
             }

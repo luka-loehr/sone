@@ -11,10 +11,10 @@ use burn::optim::{AdamWConfig, GradientsParams, Optimizer};
 use burn::prelude::*;
 use burn::tensor::activation::sigmoid;
 use burn::tensor::backend::AutodiffBackend;
+use serde::{Deserialize, Serialize};
 use sone_infer::TympanumConfig;
 use sone_infer::tympanum::TUNING_RANGE;
 use sone_models::{TympanumNet, TympanumOut};
-use serde::{Deserialize, Serialize};
 
 use crate::config::{Optim, Run};
 use crate::data_tympanum::{self, TympanumBatch, TympanumData, TympanumSong};
@@ -67,7 +67,15 @@ pub struct TympanumTrainConfig {
     pub loss: TympanumLoss,
 }
 
-pub const TERMS: [&str; 7] = ["beat", "downbeat", "voice", "line_end", "phrase_start", "key", "tuning"];
+pub const TERMS: [&str; 7] = [
+    "beat",
+    "downbeat",
+    "voice",
+    "line_end",
+    "phrase_start",
+    "key",
+    "tuning",
+];
 
 struct Tensors<B: Backend> {
     mel: Tensor<B, 3>,
@@ -97,7 +105,9 @@ fn losses<B: Backend>(out: &TympanumOut<B>, t: &Tensors<B>, c: &TympanumLoss) ->
     for h in 0..5 {
         let x = out.frames.clone().narrow(2, h, 1).reshape([n, frames]);
         let y = t.targets.clone().narrow(2, h, 1).reshape([n, frames]);
-        let per_song = bce_with_logits(x, y, c.pos_weight[h]).mean_dim(1).reshape([n]);
+        let per_song = bce_with_logits(x, y, c.pos_weight[h])
+            .mean_dim(1)
+            .reshape([n]);
         let mask = t.head_mask.clone().narrow(1, h, 1).reshape([n]);
         terms.push((per_song * mask.clone()).sum() / (mask.sum() + 1e-6));
     }
@@ -111,26 +121,42 @@ fn losses<B: Backend>(out: &TympanumOut<B>, t: &Tensors<B>, c: &TympanumLoss) ->
 
 fn total<B: Backend>(terms: &[Tensor<B, 1>], c: &TympanumLoss) -> Tensor<B, 1> {
     let mut sum = terms[5].clone() * c.key + terms[6].clone() * c.tuning;
-    for h in 0..5 {
-        sum = sum + terms[h].clone() * c.head_weight[h];
+    for (term, &weight) in terms.iter().take(5).zip(&c.head_weight) {
+        sum = sum + term.clone() * weight;
     }
     sum
 }
 
-pub fn run<B: AutodiffBackend>(cfg: TympanumTrainConfig, config_path: &Path, device: B::Device) -> Result<()> {
+pub fn run<B: AutodiffBackend>(
+    cfg: TympanumTrainConfig,
+    config_path: &Path,
+    device: B::Device,
+) -> Result<()> {
     let c = cfg.model.config();
     B::seed(&device, cfg.run.seed);
     let dir = RunDir::create(&crate::config::expand(&cfg.run.dir), config_path)?;
     let train = data_tympanum::index(&cfg.data.train)?;
     let valid = data_tympanum::index(&cfg.data.valid)?;
-    ensure!(!train.is_empty(), "no Ear label files in {:?}", cfg.data.train);
+    ensure!(
+        !train.is_empty(),
+        "no Ear label files in {:?}",
+        cfg.data.train
+    );
     let len = (cfg.data.chunk_seconds * c.sample_rate as f64) as usize;
-    println!("ear: {:.3} M parameters, {} training songs, {} validation songs, {} fps", c.num_params() as f64 / 1e6, train.len(), valid.len(), c.fps());
+    println!(
+        "ear: {:.3} M parameters, {} training songs, {} validation songs, {} fps",
+        c.num_params() as f64 / 1e6,
+        train.len(),
+        valid.len(),
+        c.fps()
+    );
 
     let mut model = TympanumNet::<B>::new(&c, cfg.run.seed, &device);
     let mut ocfg = AdamWConfig::new().with_weight_decay(cfg.optim.weight_decay);
     if let Some(clip) = cfg.optim.grad_clip {
-        ocfg = ocfg.with_grad_clipping(Some(burn::grad_clipping::GradientClippingConfig::Norm(clip)));
+        ocfg = ocfg.with_grad_clipping(Some(burn::grad_clipping::GradientClippingConfig::Norm(
+            clip,
+        )));
     }
     let mut optim = ocfg.init::<B, TympanumNet<B>>();
     let mut start = 0;
@@ -139,12 +165,27 @@ pub fn run<B: AutodiffBackend>(cfg: TympanumTrainConfig, config_path: &Path, dev
         (start, model, optim) = (step, m, o);
     }
     let (bs, cc) = (cfg.run.batch_size, c.clone());
-    let loader = Loader::spawn(cfg.run.loader_threads, cfg.run.seed ^ start as u64, move |rng| data_tympanum::sample(&train, bs, len, &cc, rng));
+    let loader = Loader::spawn(
+        cfg.run.loader_threads,
+        cfg.run.seed ^ start as u64,
+        move |rng| data_tympanum::sample(&train, bs, len, &cc, rng),
+    );
     let mut columns = vec!["step", "lr", "loss"];
     columns.extend(TERMS);
     columns.extend(["examples_per_s", "elapsed_s"]);
     let mut log = Log::open(&dir.root.join("train.csv"), &columns)?;
-    let mut vlog = Log::open(&dir.root.join("valid.csv"), &["step", "loss", "beat_f", "downbeat_f", "voice_acc", "key_acc", "tuning_mae_cents"])?;
+    let mut vlog = Log::open(
+        &dir.root.join("valid.csv"),
+        &[
+            "step",
+            "loss",
+            "beat_f",
+            "downbeat_f",
+            "voice_acc",
+            "key_acc",
+            "tuning_mae_cents",
+        ],
+    )?;
     let mut meter = Meter::<B>::new(1 + TERMS.len(), &device);
     let t0 = Instant::now();
     let checkpoint_every = cfg.run.checkpoint_every.unwrap_or(cfg.run.valid_every);
@@ -185,7 +226,14 @@ pub fn run<B: AutodiffBackend>(cfg: TympanumTrainConfig, config_path: &Path, dev
 
 /// Loss, beat and downbeat F-measure (±70 ms), voice frame accuracy, key
 /// accuracy and tuning error over the validation songs.
-fn validate<B: Backend>(model: &TympanumNet<B>, songs: &[TympanumSong], len: usize, cfg: &TympanumTrainConfig, c: &TympanumConfig, device: &B::Device) -> Result<Option<[f64; 6]>> {
+fn validate<B: Backend>(
+    model: &TympanumNet<B>,
+    songs: &[TympanumSong],
+    len: usize,
+    cfg: &TympanumTrainConfig,
+    c: &TympanumConfig,
+    device: &B::Device,
+) -> Result<Option<[f64; 6]>> {
     if songs.is_empty() {
         return Ok(None);
     }
@@ -201,7 +249,9 @@ fn validate<B: Backend>(model: &TympanumNet<B>, songs: &[TympanumSong], len: usi
             let frames = batch.frames;
             let t = tensors::<B>(batch, c.n_mels, device);
             let out = model.forward(t.mel.clone());
-            loss += total(&losses(&out, &t, &cfg.loss), &cfg.loss).into_scalar().elem::<f64>();
+            loss += total(&losses(&out, &t, &cfg.loss), &cfg.loss)
+                .into_scalar()
+                .elem::<f64>();
             chunks += 1;
             let probs = sone_models::export::values(sigmoid(out.frames.clone()));
             for (slot, h) in [(0usize, 0usize), (1, 1)] {
@@ -210,8 +260,14 @@ fn validate<B: Backend>(model: &TympanumNet<B>, songs: &[TympanumSong], len: usi
                 }
                 let p: Vec<f32> = (0..frames).map(|i| probs[i * 5 + h]).collect();
                 let pred = peaks(&p, 0.5);
-                let truth: Vec<i64> = (0..frames).filter(|&i| targets[i * 5 + h] == 1.0).map(|i| i as i64).collect();
-                let hits = truth.iter().filter(|&&g| pred.iter().any(|&q| (q - g).abs() <= tolerance)).count();
+                let truth: Vec<i64> = (0..frames)
+                    .filter(|&i| targets[i * 5 + h] == 1.0)
+                    .map(|i| i as i64)
+                    .collect();
+                let hits = truth
+                    .iter()
+                    .filter(|&&g| pred.iter().any(|&q| (q - g).abs() <= tolerance))
+                    .count();
                 f[slot][0] += hits;
                 f[slot][1] += pred.len();
                 f[slot][2] += truth.len();
@@ -224,7 +280,9 @@ fn validate<B: Backend>(model: &TympanumNet<B>, songs: &[TympanumSong], len: usi
             }
             if let Some(k) = song.key {
                 let logits = sone_models::export::values(out.key.clone());
-                let best = (0..24).max_by(|&a, &b| logits[a].total_cmp(&logits[b])).unwrap_or(0);
+                let best = (0..24)
+                    .max_by(|&a, &b| logits[a].total_cmp(&logits[b]))
+                    .unwrap_or(0);
                 key_ok += usize::from(best == k);
                 key_n += 1;
             }
@@ -235,15 +293,42 @@ fn validate<B: Backend>(model: &TympanumNet<B>, songs: &[TympanumSong], len: usi
             }
         }
     }
-    let fm = |x: [usize; 3]| if x[1] + x[2] == 0 { f64::NAN } else { 2.0 * x[0] as f64 / (x[1] + x[2]) as f64 };
-    let ratio = |a: usize, b: usize| if b == 0 { f64::NAN } else { a as f64 / b as f64 };
-    Ok(Some([loss / chunks.max(1) as f64, fm(f[0]), fm(f[1]), ratio(voice_ok, voice_n), ratio(key_ok, key_n), if tun_n == 0 { f64::NAN } else { tun_err / tun_n as f64 }]))
+    let fm = |x: [usize; 3]| {
+        if x[1] + x[2] == 0 {
+            f64::NAN
+        } else {
+            2.0 * x[0] as f64 / (x[1] + x[2]) as f64
+        }
+    };
+    let ratio = |a: usize, b: usize| {
+        if b == 0 {
+            f64::NAN
+        } else {
+            a as f64 / b as f64
+        }
+    };
+    Ok(Some([
+        loss / chunks.max(1) as f64,
+        fm(f[0]),
+        fm(f[1]),
+        ratio(voice_ok, voice_n),
+        ratio(key_ok, key_n),
+        if tun_n == 0 {
+            f64::NAN
+        } else {
+            tun_err / tun_n as f64
+        },
+    ]))
 }
 
 /// Frames that are local maxima (±2 frames) above `threshold`.
 pub fn peaks(p: &[f32], threshold: f32) -> Vec<i64> {
     (0..p.len())
-        .filter(|&i| p[i] >= threshold && (i.saturating_sub(2)..(i + 3).min(p.len())).all(|j| p[j] <= p[i] && (j >= i || p[j] < p[i])))
+        .filter(|&i| {
+            p[i] >= threshold
+                && (i.saturating_sub(2)..(i + 3).min(p.len()))
+                    .all(|j| p[j] <= p[i] && (j >= i || p[j] < p[i]))
+        })
         .map(|i| i as i64)
         .collect()
 }

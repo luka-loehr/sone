@@ -56,7 +56,8 @@ fn main() -> anyhow::Result<()> {
     while i < args.len() {
         let a = args[i].as_str();
         match a {
-            "--stems" | "--struct" | "--beats" | "--out" | "--tracks" | "--nudge-from" | "--stretched-b-from" => {
+            "--stems" | "--struct" | "--beats" | "--out" | "--tracks" | "--nudge-from"
+            | "--stretched-b-from" => {
                 opts.insert(a, args.get(i + 1).context("missing value")?.clone());
                 i += 2;
             }
@@ -72,7 +73,9 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let Some((specs_path, ids)) = pos.split_first() else {
-        bail!("usage: render <specs.json> [ids…] --stems <dir> --struct <dir> --out <dir> [--nudge-from <dir>] [--stretched-b-from <dir>] [--dump] [--aac]");
+        bail!(
+            "usage: render <specs.json> [ids…] --stems <dir> --struct <dir> --out <dir> [--nudge-from <dir>] [--stretched-b-from <dir>] [--dump] [--aac]"
+        );
     };
     let stems = PathBuf::from(opts.get("--stems").context("--stems")?);
     let beats_dir = opts.get("--beats").map(PathBuf::from);
@@ -86,7 +89,10 @@ fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&out)?;
     let specs = Spec::load_all(Path::new(specs_path))?;
     let mut songs: HashMap<String, MemoryStems> = HashMap::new();
-    for spec in specs.iter().filter(|s| ids.is_empty() || ids.contains(&s.id)) {
+    for spec in specs
+        .iter()
+        .filter(|s| ids.is_empty() || ids.contains(&s.id))
+    {
         let t0 = Instant::now();
         for id in [&spec.a.id, &spec.b.id] {
             if !songs.contains_key(id) {
@@ -98,7 +104,10 @@ fn main() -> anyhow::Result<()> {
             }
         }
         let t_load = t0.elapsed().as_secs_f64();
-        let mut opt = RenderOptions { keep_signals: flags.contains(&"--dump"), ..Default::default() };
+        let mut opt = RenderOptions {
+            keep_signals: flags.contains(&"--dump"),
+            ..Default::default()
+        };
         if flags.contains(&"--pv") {
             opt.method = sone_dsp::stretch::Method::PhaseVocoder;
         }
@@ -106,12 +115,20 @@ fn main() -> anyhow::Result<()> {
             opt.method = sone_dsp::stretch::Method::Splice;
         }
         if let Some(dir) = opts.get("--nudge-from") {
-            let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(dir).join(format!("{}.meta.json", spec.id)))?)?;
+            let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+                Path::new(dir).join(format!("{}.meta.json", spec.id)),
+            )?)?;
             opt.nudge_s = Some(meta["nudge_s"].as_f64().context("nudge_s")?);
         }
         if let Some(dir) = opts.get("--stretched-b-from") {
-            let bytes = std::fs::read(Path::new(dir).join(format!("{}.deck_b_stretched.f32", spec.id)))?;
-            let v: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let bytes =
+                std::fs::read(Path::new(dir).join(format!("{}.deck_b_stretched.f32", spec.id)))?;
+            let v: Vec<f32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect();
             opt.stretched_b = Some(v.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect());
         }
         let t1 = Instant::now();
@@ -119,7 +136,10 @@ fn main() -> anyhow::Result<()> {
         let t_render = t1.elapsed().as_secs_f64();
         let base = out.join(&spec.id);
         write_wav16(&base.with_extension("wav"), &r.audio)?;
-        std::fs::write(out.join(format!("{}.report.json", spec.id)), py_json(&r.report)?)?;
+        std::fs::write(
+            out.join(format!("{}.report.json", spec.id)),
+            py_json(&r.report)?,
+        )?;
         std::fs::write(out.join(format!("{}.json", spec.id)), py_json(&r.lanes)?)?;
         if let Some(sig) = &r.signals {
             for (name, x) in [
@@ -138,7 +158,10 @@ fn main() -> anyhow::Result<()> {
                 "lufs": [songs[&spec.a.id].lufs, songs[&spec.b.id].lufs],
                 "seconds_load": t_load, "seconds_render": t_render,
             });
-            std::fs::write(out.join(format!("{}.meta.json", spec.id)), serde_json::to_string_pretty(&meta)?)?;
+            std::fs::write(
+                out.join(format!("{}.meta.json", spec.id)),
+                serde_json::to_string_pretty(&meta)?,
+            )?;
         }
         if flags.contains(&"--aac") {
             let wav = base.with_extension("wav");
@@ -152,7 +175,10 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("{}: ffmpeg failed or is not installed, no m4a", spec.id);
             }
         }
-        let head = sone_render::Report { bars: Vec::new(), ..r.report.clone() };
+        let head = sone_render::Report {
+            bars: Vec::new(),
+            ..r.report.clone()
+        };
         let head = py_json(&head)?.replace(", \"bars\": []", "");
         println!("{} {}", spec.id, head);
         print!("{}", meter_table(&r.report));

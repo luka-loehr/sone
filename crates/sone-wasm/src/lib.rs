@@ -24,9 +24,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail};
+use serde::Deserialize;
 use sone_core::{BeatTable, Stem};
 use sone_plan::{Plan, PlanOptions};
-use serde::Deserialize;
 
 use crate::windows::WindowStems;
 
@@ -78,14 +78,22 @@ impl Options {
 
 fn song(s: &mut State, table: &[u8], lufs: f64, frames: usize) -> Result<u32> {
     let table: BeatTable = serde_json::from_slice(table).context("beat table")?;
-    s.next += 1;
-    s.songs.insert(s.next, WindowStems::new(table, lufs, frames));
-    Ok(s.next)
+    let id = s.next.checked_add(1).context("song handle overflow")?;
+    s.next = id;
+    s.songs.insert(id, WindowStems::new(table, lufs, frames));
+    Ok(id)
 }
 
 fn plan_call(s: &mut State, a: u32, b: u32, options: &[u8]) -> Result<String> {
-    let opt: Options = if options.is_empty() { Options::default() } else { serde_json::from_slice(options).context("options")? };
-    let (sa, sb) = (s.songs.get(&a).context("song a")?, s.songs.get(&b).context("song b")?);
+    let opt: Options = if options.is_empty() {
+        Options::default()
+    } else {
+        serde_json::from_slice(options).context("options")?
+    };
+    let (sa, sb) = (
+        s.songs.get(&a).context("song a")?,
+        s.songs.get(&b).context("song b")?,
+    );
     let plan = sone_plan::plan(&sa.table, &sb.table, &opt.plan_options())?;
     let needs = needs::needs(&plan, &sa.table, &sb.table);
     let text = serde_json::to_string(&serde_json::json!({
@@ -100,19 +108,37 @@ fn plan_call(s: &mut State, a: u32, b: u32, options: &[u8]) -> Result<String> {
 }
 
 fn render_call(s: &mut State) -> Result<String> {
-    let Some((plan, a, b)) = &s.plan else { bail!("no plan") };
-    let (sa, sb) = (s.songs.get(a).context("song a")?, s.songs.get(b).context("song b")?);
+    let Some((plan, a, b)) = &s.plan else {
+        bail!("no plan")
+    };
+    let (sa, sb) = (
+        s.songs.get(a).context("song a")?,
+        s.songs.get(b).context("song b")?,
+    );
     let r = sone_render::render_with(&plan.spec, sa, sb, &sone_render::RenderOptions::default())?;
     let (missed_a, missed_b) = (sa.missed(), sb.missed());
     if missed_a + missed_b > 0 {
-        bail!("the rendering read {missed_a} frames of song A and {missed_b} of song B that were not given (A: {}; B: {})", sa.first_miss(), sb.first_miss());
+        bail!(
+            "the rendering read {missed_a} frames of song A and {missed_b} of song B that were not given (A: {}; B: {})",
+            sa.first_miss(),
+            sb.first_miss()
+        );
     }
     let bar_b = r.bar_s / r.ratio;
     let u_end = plan.spec.clip[1];
-    let seg = plan.spec.b.segments.iter().rev().find(|s| s.u0 <= u_end && s.u1.is_none_or(|u1| u_end < u1));
+    let seg = plan
+        .spec
+        .b
+        .segments
+        .iter()
+        .rev()
+        .find(|s| s.u0 <= u_end && s.u1.is_none_or(|u1| u_end < u1));
     let b_end = r.b_zero_s + seg.map_or(u_end, |s| s.src + (u_end - s.u0)) * bar_b;
     s.audio.clear();
-    s.audio.extend(r.audio.iter().flat_map(|f| f.iter().map(|v| (v * 32767.0).round().clamp(-32768.0, 32767.0) as i16)));
+    s.audio.extend(r.audio.iter().flat_map(|f| {
+        f.iter()
+            .map(|v| (v * 32767.0).round().clamp(-32768.0, 32767.0) as i16)
+    }));
     Ok(serde_json::to_string(&serde_json::json!({
         "frames": r.audio.len(), "a_from_s": r.a_zero_s + plan.spec.clip[0] * r.bar_s, "b_resume_s": b_end, "ratio": r.ratio,
         "one_in_clip_s": -plan.spec.clip[0] * r.bar_s, "report": r.report,
@@ -135,7 +161,11 @@ fn answer(s: &mut State, r: Result<String>) -> i32 {
 /// # Safety
 /// `ptr` and `len` must describe memory of this module that holds initialised bytes (or `len` is 0).
 unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
-    if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ptr, len) } }
+    if len == 0 || ptr.is_null() {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -147,10 +177,12 @@ pub extern "C" fn sone_alloc(len: usize) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` must come from `sone_alloc(len)` and must not be used afterwards.
+/// `ptr` must come from `sone_alloc(len)` (or be null) and must not be used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sone_free(ptr: *mut u8, len: usize) {
-    drop(unsafe { Vec::from_raw_parts(ptr, 0, len.max(1)) });
+    if !ptr.is_null() {
+        drop(unsafe { Vec::from_raw_parts(ptr, 0, len.max(1)) });
+    }
 }
 
 /// A song by its beat table (JSON), its loudness and the length of its stems in frames.
@@ -196,7 +228,13 @@ pub extern "C" fn sone_forget_stems(song: u32) {
 /// # Safety
 /// `ptr` must point at `frames * 2` samples inside this module's memory.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sone_stems(song: u32, stem: u32, start: i64, ptr: *const i16, frames: usize) -> i32 {
+pub unsafe extern "C" fn sone_stems(
+    song: u32,
+    stem: u32,
+    start: i64,
+    ptr: *const i16,
+    frames: usize,
+) -> i32 {
     let stem = match stem {
         0 => Stem::Vocals,
         1 => Stem::Drums,
@@ -204,10 +242,18 @@ pub unsafe extern "C" fn sone_stems(song: u32, stem: u32, start: i64, ptr: *cons
         3 => Stem::Other,
         _ => return 1,
     };
-    let pcm = unsafe { std::slice::from_raw_parts(ptr, frames * 2) }.to_vec();
+    let Some(samples) = frames.checked_mul(2) else {
+        return 1;
+    };
+    if samples > 0 && ptr.is_null() {
+        return 1;
+    }
     STATE.with_borrow_mut(|s| match s.songs.get_mut(&song) {
         Some(song) => {
-            song.add(stem, start, pcm);
+            if samples > 0 {
+                let pcm = unsafe { std::slice::from_raw_parts(ptr, samples) }.to_vec();
+                song.add(stem, start, pcm);
+            }
             0
         }
         None => 1,
@@ -258,4 +304,51 @@ pub extern "C" fn sone_audio_len() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn sone_audio_done() {
     STATE.with_borrow_mut(|s| s.audio = Vec::new());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alloc_free_and_null_guards() {
+        let p = sone_alloc(64);
+        assert!(!p.is_null());
+        unsafe {
+            std::ptr::write_bytes(p, 0xAB, 64);
+            sone_free(p, 64);
+            sone_free(std::ptr::null_mut(), 64);
+        }
+
+        let p0 = sone_alloc(0);
+        assert!(!p0.is_null());
+        unsafe {
+            sone_free(p0, 0);
+        }
+    }
+
+    #[test]
+    fn c_abi_rejects_invalid_inputs_cleanly() {
+        // Invalid JSON returns handle 0 and stores an error message.
+        let bad = b"{invalid";
+        let h = unsafe { sone_song(bad.as_ptr(), bad.len(), -14.0, 44_100) };
+        assert_eq!(h, 0);
+        assert!(sone_result_len() > 0);
+        let msg = unsafe { std::slice::from_raw_parts(sone_result_ptr(), sone_result_len()) };
+        assert!(std::str::from_utf8(msg).unwrap().contains("beat table"));
+
+        // Invalid stem index, null PCM pointer, overflow frame count, unknown song handle.
+        assert_eq!(unsafe { sone_stems(999, 4, 0, std::ptr::null(), 10) }, 1);
+        assert_eq!(unsafe { sone_stems(999, 0, 0, std::ptr::null(), 10) }, 1);
+        assert_eq!(
+            unsafe { sone_stems(999, 0, 0, std::ptr::null(), usize::MAX) },
+            1
+        );
+        assert_eq!(unsafe { sone_stems(999, 0, 0, std::ptr::null(), 0) }, 1);
+
+        // Rendering without an active plan fails cleanly.
+        assert_eq!(sone_render(), 1);
+        sone_audio_done();
+        assert_eq!(sone_audio_len(), 0);
+    }
 }

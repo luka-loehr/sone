@@ -31,7 +31,10 @@ fn peaks(p: &[f32], thr: f32) -> Vec<usize> {
 
 fn f_measure(pred: &[usize], truth_s: &[f64], fps: f64, tol_s: f64) -> f64 {
     let tol = (tol_s * fps).round() as isize;
-    let truth: Vec<isize> = truth_s.iter().map(|&t| (t * fps).round() as isize).collect();
+    let truth: Vec<isize> = truth_s
+        .iter()
+        .map(|&t| (t * fps).round() as isize)
+        .collect();
     if pred.is_empty() && truth.is_empty() {
         return 1.0;
     }
@@ -44,16 +47,34 @@ fn f_measure(pred: &[usize], truth_s: &[f64], fps: f64, tol_s: f64) -> f64 {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let weights_path = PathBuf::from(args.first().map(String::as_str).unwrap_or("exports/sone-tympanum-f16.safetensors"));
+    let weights_path = PathBuf::from(
+        args.first()
+            .map(String::as_str)
+            .unwrap_or("exports/sone-tympanum-f16.safetensors"),
+    );
     let stems_dir = PathBuf::from(args.get(1).map(String::as_str).unwrap_or("data/stems"));
-    let beats_dir = PathBuf::from(args.get(2).map(String::as_str).unwrap_or("data/analysis/beats"));
+    let beats_dir = PathBuf::from(
+        args.get(2)
+            .map(String::as_str)
+            .unwrap_or("data/analysis/beats"),
+    );
 
-    let tympanum = Tympanum::load(WeightFile::from_vec(std::fs::read(&weights_path).with_context(|| format!("reading {}", weights_path.display()))?)?)?;
+    let tympanum = Tympanum::load(WeightFile::from_vec(
+        std::fs::read(&weights_path)
+            .with_context(|| format!("reading {}", weights_path.display()))?,
+    )?)?;
     let mut ws = TympanumWorkspace::default();
     let fps = tympanum.config.fps();
 
-    let held_out = ["7yoqSltRmGVlJF34OdLyZG", "6wPupZx0WFmkj9wnCrCUJU", "0I4cfb7ATp8pC2w6OKk8al"];
-    println!("=== SONE-TYMPANUM PURE-RUST CPU BENCHMARK ({}) ===", weights_path.display());
+    let held_out = [
+        "7yoqSltRmGVlJF34OdLyZG",
+        "6wPupZx0WFmkj9wnCrCUJU",
+        "0I4cfb7ATp8pC2w6OKk8al",
+    ];
+    println!(
+        "=== SONE-TYMPANUM PURE-RUST CPU BENCHMARK ({}) ===",
+        weights_path.display()
+    );
 
     for id in held_out {
         let sdir = stems_dir.join(id);
@@ -68,9 +89,17 @@ fn main() -> Result<()> {
             files::read_flac(&sdir.join("bass.flac"))?,
             files::read_flac(&sdir.join("other.flac"))?,
         );
-        let n = v.len().min(d.len()).min(b.len()).min(o.len()).min(60 * 44100);
+        let n = v
+            .len()
+            .min(d.len())
+            .min(b.len())
+            .min(o.len())
+            .min(60 * 44100);
         let mono: Vec<f32> = (0..n)
-            .map(|i| 0.5 * ((v[i][0] + d[i][0] + b[i][0] + o[i][0]) + (v[i][1] + d[i][1] + b[i][1] + o[i][1])))
+            .map(|i| {
+                0.5 * ((v[i][0] + d[i][0] + b[i][0] + o[i][0])
+                    + (v[i][1] + d[i][1] + b[i][1] + o[i][1]))
+            })
             .collect();
         let dur_s = n as f64 / 44100.0;
 
@@ -84,7 +113,12 @@ fn main() -> Result<()> {
         let pred_downs = peaks(&down_p, 0.5);
 
         let truth_beats: Vec<f64> = bt.times.iter().copied().filter(|&t| t <= dur_s).collect();
-        let truth_downs: Vec<f64> = bt.bars.iter().filter_map(|&bi| bt.times.get(bi).copied()).filter(|&t| t <= dur_s).collect();
+        let truth_downs: Vec<f64> = bt
+            .bars
+            .iter()
+            .filter_map(|&bi| bt.times.get(bi).copied())
+            .filter(|&t| t <= dur_s)
+            .collect();
 
         let bf1 = f_measure(&pred_beats, &truth_beats, fps, 0.07);
         let df1 = f_measure(&pred_downs, &truth_downs, fps, 0.07);

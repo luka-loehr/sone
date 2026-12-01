@@ -32,24 +32,48 @@ fn load_jsonl(path: &Path) -> Result<Vec<Example>> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exports = Path::new(args.first().map(String::as_str).unwrap_or("exports"));
-    let owner_path = Path::new(args.get(1).map(String::as_str).unwrap_or("data/sim/owner.jsonl"));
+    let owner_path = Path::new(
+        args.get(1)
+            .map(String::as_str)
+            .unwrap_or("data/sim/owner.jsonl"),
+    );
     let extra_path = args.get(2).map(Path::new);
 
     let pick = |new_name: &str, old_name: &str| {
         let p = exports.join(new_name);
-        if p.exists() { p } else { exports.join(old_name) }
+        if p.exists() {
+            p
+        } else {
+            exports.join(old_name)
+        }
     };
-    let plan_f32 = load_net(&pick("sone-cortex-f32.safetensors", "plan-best-f32.safetensors"))?;
-    let plan_f16 = load_net(&pick("sone-cortex-f16.safetensors", "plan-best-f16.safetensors"))?;
-    let crit_f32 = load_net(&pick("sone-cingulate-f32.safetensors", "critic-best-f32.safetensors"))?;
-    let crit_f16 = load_net(&pick("sone-cingulate-f16.safetensors", "critic-best-f16.safetensors"))?;
+    let plan_f32 = load_net(&pick(
+        "sone-cortex-f32.safetensors",
+        "plan-best-f32.safetensors",
+    ))?;
+    let plan_f16 = load_net(&pick(
+        "sone-cortex-f16.safetensors",
+        "plan-best-f16.safetensors",
+    ))?;
+    let crit_f32 = load_net(&pick(
+        "sone-cingulate-f32.safetensors",
+        "critic-best-f32.safetensors",
+    ))?;
+    let crit_f16 = load_net(&pick(
+        "sone-cingulate-f16.safetensors",
+        "critic-best-f16.safetensors",
+    ))?;
 
     println!("Loaded all 4 safetensors cleanly via sone_infer::BeatNet::load!");
     println!("  plan  config: {:?}", plan_f16.config);
     println!("  critic config: {:?}", crit_f16.config);
 
     let owner = load_jsonl(owner_path)?;
-    println!("\nLoaded {} owner examples from {}", owner.len(), owner_path.display());
+    println!(
+        "\nLoaded {} owner examples from {}",
+        owner.len(),
+        owner_path.display()
+    );
 
     let mut ws = BeatWorkspace::default();
 
@@ -70,7 +94,10 @@ fn main() -> Result<()> {
         let _ = crit_f16.cingulate(&mut ws, ex0);
     }
     let crit_ms = t1.elapsed().as_secs_f64() * 1000.0 / reps as f64;
-    println!("\nSingle-thread CPU latency (f16): Plan = {:.2} ms/transition, Critic = {:.2} ms/transition", plan_ms, crit_ms);
+    println!(
+        "\nSingle-thread CPU latency (f16): Plan = {:.2} ms/transition, Critic = {:.2} ms/transition",
+        plan_ms, crit_ms
+    );
 
     // Evaluate on owner.jsonl & check f32 vs f16 parity
     let mut plan_n = 0usize;
@@ -111,7 +138,9 @@ fn main() -> Result<()> {
             if p16.recipe == ex.recipe {
                 plan_rec_ok += 1;
             }
-            plan_bars_err += ((p16.start_bars - ex.start_bars).abs() + (p16.swap_bars - ex.swap_bars).abs()) as f64 / 2.0;
+            plan_bars_err += ((p16.start_bars - ex.start_bars).abs()
+                + (p16.swap_bars - ex.swap_bars).abs()) as f64
+                / 2.0;
         }
     }
 
@@ -140,13 +169,22 @@ fn main() -> Result<()> {
 
     if let Some(ep) = extra_path {
         let extras = load_jsonl(ep)?;
-        println!("\nScoring {} transitions from {}:", extras.len(), ep.display());
+        println!(
+            "\nScoring {} transitions from {}:",
+            extras.len(),
+            ep.display()
+        );
         for ex in &extras {
             let c = crit_f16.cingulate(&mut ws, ex);
             let p = plan_f16.cortex(&mut ws, ex);
-            let mut top_issues: Vec<_> = c.issues.iter().filter(|(_, prob)| *prob >= 0.15).collect();
+            let mut top_issues: Vec<_> =
+                c.issues.iter().filter(|(_, prob)| *prob >= 0.15).collect();
             top_issues.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let iss_str: Vec<String> = top_issues.iter().take(5).map(|(i, pr)| format!("{:?}:{:.2}", i, pr)).collect();
+            let iss_str: Vec<String> = top_issues
+                .iter()
+                .take(5)
+                .map(|(i, pr)| format!("{:?}:{:.2}", i, pr))
+                .collect();
             println!(
                 "  {} | Critic good={:.3} issues=[{}] | Rule: {:?} start={:.1} swap={:.1} | AI Plan: {:?} (p={:.2}) start={:.1} swap={:.1}",
                 ex.id,

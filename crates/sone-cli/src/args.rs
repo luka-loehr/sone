@@ -14,14 +14,26 @@ pub struct Args {
 
 impl Args {
     /// `flags` are the options that take no value; every other `--name` takes one.
-    pub fn parse(args: impl Iterator<Item = String>, flags: &[&str], known: &[&str]) -> Result<Self> {
-        let mut out = Args { words: Vec::new(), values: HashMap::new(), flags: Vec::new() };
+    pub fn parse(
+        args: impl Iterator<Item = String>,
+        flags: &[&str],
+        known: &[&str],
+    ) -> Result<Self> {
+        let mut out = Args {
+            words: Vec::new(),
+            values: HashMap::new(),
+            flags: Vec::new(),
+        };
         let mut args = args;
         while let Some(a) = args.next() {
             match a.strip_prefix("--") {
                 Some(name) if flags.contains(&name) => out.flags.push(name.into()),
                 Some(name) if known.contains(&name) => {
-                    out.values.insert(name.into(), args.next().with_context(|| format!("--{name} needs a value"))?);
+                    out.values.insert(
+                        name.into(),
+                        args.next()
+                            .with_context(|| format!("--{name} needs a value"))?,
+                    );
                 }
                 Some(name) => bail!("unknown option --{name}"),
                 None => out.words.push(a),
@@ -35,11 +47,16 @@ impl Args {
     }
 
     pub fn path(&self, name: &str) -> Result<PathBuf> {
-        self.values.get(name).map(PathBuf::from).with_context(|| format!("--{name} <path> is missing"))
+        self.values
+            .get(name)
+            .map(PathBuf::from)
+            .with_context(|| format!("--{name} <path> is missing"))
     }
 
     pub fn path_or(&self, name: &str, default: &str) -> PathBuf {
-        self.values.get(name).map_or_else(|| PathBuf::from(default), PathBuf::from)
+        self.values
+            .get(name)
+            .map_or_else(|| PathBuf::from(default), PathBuf::from)
     }
 
     pub fn opt_path(&self, name: &str) -> Option<PathBuf> {
@@ -50,7 +67,10 @@ impl Args {
     where
         T::Err: std::error::Error + Send + Sync + 'static,
     {
-        self.values.get(name).map(|v| v.parse::<T>().with_context(|| format!("--{name} {v}"))).transpose()
+        self.values
+            .get(name)
+            .map(|v| v.parse::<T>().with_context(|| format!("--{name} {v}")))
+            .transpose()
     }
 
     pub fn get_or<T: FromStr>(&self, name: &str, default: T) -> Result<T>

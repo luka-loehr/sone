@@ -7,12 +7,12 @@ use std::io::BufRead;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use sone_core::Example;
 use sone_infer::beat::{pack, recipe_index};
 use sone_infer::config::{BeatConfig, BeatKind};
 use sone_infer::ops::{f16_to_f32, f32_to_f16};
 use sone_infer::random::Rng;
-use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExamplesData {
@@ -52,16 +52,24 @@ fn files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 }
 
 /// Every example of the files, in order; `keep` filters while reading.
-pub fn read(paths: &[PathBuf], max: Option<usize>, mut keep: impl FnMut(&Example) -> bool, mut each: impl FnMut(Example)) -> Result<usize> {
+pub fn read(
+    paths: &[PathBuf],
+    max: Option<usize>,
+    mut keep: impl FnMut(&Example) -> bool,
+    mut each: impl FnMut(Example),
+) -> Result<usize> {
     let mut n = 0;
     for f in files(paths)? {
-        let reader = std::io::BufReader::new(std::fs::File::open(&f).with_context(|| format!("opening {}", f.display()))?);
+        let reader = std::io::BufReader::new(
+            std::fs::File::open(&f).with_context(|| format!("opening {}", f.display()))?,
+        );
         for (i, line) in reader.lines().enumerate() {
             let line = line?;
             if line.trim().is_empty() {
                 continue;
             }
-            let ex: Example = serde_json::from_str(&line).with_context(|| format!("{}:{}", f.display(), i + 1))?;
+            let ex: Example = serde_json::from_str(&line)
+                .with_context(|| format!("{}:{}", f.display(), i + 1))?;
             if keep(&ex) {
                 each(ex);
                 n += 1;
@@ -104,7 +112,8 @@ impl Packed {
                 self.bars.extend([ex.start_bars, ex.swap_bars]);
                 for i in 0..c.a_len {
                     let lane = ex.lanes.get(i).copied().unwrap_or([0.0; 8]);
-                    self.lanes.extend(lane[..c.lanes].iter().map(|&v| f32_to_f16(v)));
+                    self.lanes
+                        .extend(lane[..c.lanes].iter().map(|&v| f32_to_f16(v)));
                 }
             }
             BeatKind::Cingulate => {
@@ -131,7 +140,11 @@ impl Packed {
             }
             let n = n.max(1) as f64;
             let mean: Vec<f32> = s.iter().map(|v| (v / n) as f32).collect();
-            let std: Vec<f32> = q.iter().zip(&s).map(|(q, s)| ((q / n - (s / n).powi(2)).max(0.0).sqrt().max(1e-3)) as f32).collect();
+            let std: Vec<f32> = q
+                .iter()
+                .zip(&s)
+                .map(|(q, s)| ((q / n - (s / n).powi(2)).max(0.0).sqrt().max(1e-3)) as f32)
+                .collect();
             (mean, std)
         };
         [
@@ -157,11 +170,22 @@ pub struct BeatBatch {
 impl Packed {
     pub fn batch(&self, c: &BeatConfig, idx: &[usize]) -> BeatBatch {
         let (fa, fb, gn) = (c.a_len * c.a_features(), c.b_len * c.features, c.globals());
-        let mut out = BeatBatch { a: vec![], b: vec![], g: vec![], recipe: vec![], bars: vec![], lanes: vec![], labels: vec![], n: idx.len() };
+        let mut out = BeatBatch {
+            a: vec![],
+            b: vec![],
+            g: vec![],
+            recipe: vec![],
+            bars: vec![],
+            lanes: vec![],
+            labels: vec![],
+            n: idx.len(),
+        };
         let lab = 1 + c.issues();
         for &i in idx {
-            out.a.extend(self.a[i * fa..(i + 1) * fa].iter().map(|&h| f16_to_f32(h)));
-            out.b.extend(self.b[i * fb..(i + 1) * fb].iter().map(|&h| f16_to_f32(h)));
+            out.a
+                .extend(self.a[i * fa..(i + 1) * fa].iter().map(|&h| f16_to_f32(h)));
+            out.b
+                .extend(self.b[i * fb..(i + 1) * fb].iter().map(|&h| f16_to_f32(h)));
             out.g.extend_from_slice(&self.g[i * gn..(i + 1) * gn]);
             match c.kind {
                 BeatKind::Cortex => {
@@ -170,16 +194,24 @@ impl Packed {
                     out.recipe.extend(one);
                     out.bars.extend_from_slice(&self.bars[i * 2..i * 2 + 2]);
                     let fl = c.a_len * c.lanes;
-                    out.lanes.extend(self.lanes[i * fl..(i + 1) * fl].iter().map(|&h| f16_to_f32(h)));
+                    out.lanes.extend(
+                        self.lanes[i * fl..(i + 1) * fl]
+                            .iter()
+                            .map(|&h| f16_to_f32(h)),
+                    );
                 }
-                BeatKind::Cingulate => out.labels.extend_from_slice(&self.labels[i * lab..(i + 1) * lab]),
+                BeatKind::Cingulate => out
+                    .labels
+                    .extend_from_slice(&self.labels[i * lab..(i + 1) * lab]),
             }
         }
         out
     }
 
     pub fn random_batch(&self, c: &BeatConfig, n: usize, rng: &mut Rng) -> BeatBatch {
-        let idx: Vec<usize> = (0..n).map(|_| (rng.next_u64() % self.n as u64) as usize).collect();
+        let idx: Vec<usize> = (0..n)
+            .map(|_| (rng.next_u64() % self.n as u64) as usize)
+            .collect();
         self.batch(c, &idx)
     }
 }

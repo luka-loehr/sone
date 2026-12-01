@@ -23,9 +23,16 @@ pub fn limiter(x: &[[f32; 2]], ceiling: f32) -> (Vec<[f32; 2]>, f64) {
     let g = minimum_filter1d(&need, 2 * k + 1, Edge::Reflect, 0);
     let g = minimum_filter1d(&g, h, Edge::Reflect, -((h / 2) as isize) + 1);
     let g64: Vec<f64> = g.iter().map(|&v| f64::from(v)).collect();
-    let g: Vec<f32> = uniform_filter1d(&g64, k, Edge::Nearest).into_iter().map(|v| (v as f32).min(1.0)).collect();
+    let g: Vec<f32> = uniform_filter1d(&g64, k, Edge::Nearest)
+        .into_iter()
+        .map(|v| (v as f32).min(1.0))
+        .collect();
     let min = g.iter().copied().fold(f32::INFINITY, f32::min);
-    let y = x.iter().zip(&g).map(|(v, &g)| [v[0] * g, v[1] * g]).collect();
+    let y = x
+        .iter()
+        .zip(&g)
+        .map(|(v, &g)| [v[0] * g, v[1] * g])
+        .collect();
     (y, f64::from(min))
 }
 
@@ -46,7 +53,10 @@ mod tests {
         let mut x = vec![[0.5f32, 0.5]; 20000];
         x[10000] = [1.5, -1.2];
         let (y, g) = limiter(&x, 0.89);
-        assert!(y.iter().all(|v| v[0].abs() <= 0.8901 && v[1].abs() <= 0.8901));
+        assert!(
+            y.iter()
+                .all(|v| v[0].abs() <= 0.8901 && v[1].abs() <= 0.8901)
+        );
         assert!((g - 0.89 / 1.5).abs() < 1e-3);
         // Already fully down 3 ms before the peak, and back up well after the hold.
         assert!((y[10000 - 130][0] / 0.5 - g as f32).abs() < 1e-3);

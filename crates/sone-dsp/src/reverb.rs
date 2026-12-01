@@ -1,7 +1,7 @@
 //! Convolution reverb (wet only) with a decaying stereo noise impulse response.
 //!
 //! Impulse responses are synthesized deterministically from a seeded `SplitMix64`
-//! + Box-Muller Gaussian generator under an exponential `rt60` decay, a 12 ms
+//! and Box-Muller Gaussian generator under an exponential `rt60` decay, a 12 ms
 //! pre-delay, and a 300 to 6500 Hz Butterworth bandpass filter.
 
 use std::sync::Arc;
@@ -51,7 +51,10 @@ impl Noise {
 /// channel normalised to unit energy.
 pub fn generate_ir(rt60: f64, seed: u64) -> Vec<[f32; 2]> {
     let n = (rt60 * 1.3 * SR) as usize;
-    let mut rng = Noise { state: seed, spare: None };
+    let mut rng = Noise {
+        state: seed,
+        spare: None,
+    };
     let pre = (0.012 * SR) as usize;
     let mut ch = [vec![0.0f64; n], vec![0.0f64; n]];
     for i in 0..n {
@@ -62,8 +65,13 @@ pub fn generate_ir(rt60: f64, seed: u64) -> Vec<[f32; 2]> {
     }
     let sos = butter(2, Band::Bandpass(300.0, 6500.0), SR);
     let ch = [sos.filter(&ch[0]), sos.filter(&ch[1])];
-    let norm = ch.iter().map(|c| c.iter().map(|v| v * v).sum::<f64>().sqrt()).fold(0.0, f64::max);
-    (0..n).map(|i| [(ch[0][i] / norm) as f32, (ch[1][i] / norm) as f32]).collect()
+    let norm = ch
+        .iter()
+        .map(|c| c.iter().map(|v| v * v).sum::<f64>().sqrt())
+        .fold(0.0, f64::max);
+    (0..n)
+        .map(|i| [(ch[0][i] / norm) as f32, (ch[1][i] / norm) as f32])
+        .collect()
 }
 
 /// `fftconvolve(x, h)[:len(x)]` by overlap-add, in double precision.
@@ -136,8 +144,12 @@ mod tests {
 
     #[test]
     fn convolve_matches_direct() {
-        let x: Vec<f64> = (0..5000).map(|i| ((i * 7919) % 101) as f64 / 50.0 - 1.0).collect();
-        let h: Vec<f64> = (0..300).map(|i| ((i * 31) % 17) as f64 / 8.0 - 1.0).collect();
+        let x: Vec<f64> = (0..5000)
+            .map(|i| ((i * 7919) % 101) as f64 / 50.0 - 1.0)
+            .collect();
+        let h: Vec<f64> = (0..300)
+            .map(|i| ((i * 31) % 17) as f64 / 8.0 - 1.0)
+            .collect();
         let y = convolve(&x, &h);
         for i in [0, 1, 299, 300, 2047, 4999] {
             let d: f64 = (0..=i.min(299)).map(|k| h[k] * x[i - k]).sum();
@@ -160,7 +172,12 @@ mod tests {
     #[test]
     fn generated_response_decays_like_rt60() {
         let ir = generate_ir(2.0, 7);
-        let e = |a: usize, b: usize| ir[a..b].iter().map(|v| f64::from(v[0]).powi(2)).sum::<f64>();
+        let e = |a: usize, b: usize| {
+            ir[a..b]
+                .iter()
+                .map(|v| f64::from(v[0]).powi(2))
+                .sum::<f64>()
+        };
         let s = 44100 / 10;
         // 1 s later the energy is 30 dB down (60 dB per rt60 of 2 s).
         let drop = 10.0 * (e(s, 2 * s) / e(11 * s, 12 * s)).log10();

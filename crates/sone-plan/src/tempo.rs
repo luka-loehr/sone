@@ -74,11 +74,17 @@ pub fn fit(bpm_a: f64, bpm_b: f64, max_stretch_pct: f64) -> TempoFit {
         if stretch_pct.abs() > max_stretch_pct {
             continue;
         }
-        let candidate = TempoFit { lock, bpb_a, bpb_b, stretch_pct };
+        let candidate = TempoFit {
+            lock,
+            bpb_a,
+            bpb_b,
+            stretch_pct,
+        };
         let better = match &best {
             None => true,
             Some(b) => {
-                let rank = |f: &TempoFit| (!f.beat_on_beat(), (f.stretch_pct.abs() * 1000.0) as i64);
+                let rank =
+                    |f: &TempoFit| (!f.beat_on_beat(), (f.stretch_pct.abs() * 1000.0) as i64);
                 rank(&candidate) < rank(b)
             }
         };
@@ -86,7 +92,12 @@ pub fn fit(bpm_a: f64, bpm_b: f64, max_stretch_pct: f64) -> TempoFit {
             best = Some(candidate);
         }
     }
-    best.unwrap_or(TempoFit { lock: Lock::None, bpb_a: 4, bpb_b: 4, stretch_pct: 0.0 })
+    best.unwrap_or(TempoFit {
+        lock: Lock::None,
+        bpb_a: 4,
+        bpb_b: 4,
+        stretch_pct: 0.0,
+    })
 }
 
 #[cfg(test)]

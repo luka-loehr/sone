@@ -108,10 +108,15 @@ struct Tensors(HashMap<String, (Vec<usize>, bool, &'static [u8])>);
 impl Tensors {
     fn parse(bytes: &'static [u8]) -> Result<Self> {
         ensure!(bytes.len() >= 8, "weights: truncated");
-        let header_len = u64::from_le_bytes(bytes[..8].try_into()?) as usize;
-        let data_start = 8 + header_len;
+        let header_len_u64 = u64::from_le_bytes(bytes[..8].try_into()?);
+        let header_len =
+            usize::try_from(header_len_u64).context("weights: header length overflow")?;
+        let data_start = 8usize
+            .checked_add(header_len)
+            .context("weights: header length overflow")?;
         ensure!(bytes.len() >= data_start, "weights: truncated header");
-        let header: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes[8..data_start])?;
+        let header: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&bytes[8..data_start])?;
         let data = &bytes[data_start..];
         let mut out = HashMap::new();
         for (name, info) in header {
@@ -123,40 +128,82 @@ impl Tensors {
                 .as_array()
                 .ok_or_else(|| anyhow!("weights: {name} has no shape"))?
                 .iter()
-                .map(|v| v.as_u64().unwrap_or(0) as usize)
-                .collect();
-            let offsets = info["data_offsets"].as_array().ok_or_else(|| anyhow!("weights: {name} has no offsets"))?;
-            let (start, end) = (offsets[0].as_u64().unwrap_or(0) as usize, offsets[1].as_u64().unwrap_or(0) as usize);
-            let raw = data.get(start..end).ok_or_else(|| anyhow!("weights: {name} out of range"))?;
+                .map(|v| {
+                    v.as_u64()
+                        .and_then(|d| usize::try_from(d).ok())
+                        .ok_or_else(|| anyhow!("weights: {name} has invalid shape dimension"))
+                })
+                .collect::<Result<_>>()?;
+            let offsets = info["data_offsets"]
+                .as_array()
+                .ok_or_else(|| anyhow!("weights: {name} has no offsets"))?;
+            ensure!(offsets.len() == 2, "weights: {name} must have two offsets");
+            let start = offsets[0]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| anyhow!("weights: {name} has invalid start offset"))?;
+            let end = offsets[1]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| anyhow!("weights: {name} has invalid end offset"))?;
+            let raw = data
+                .get(start..end)
+                .ok_or_else(|| anyhow!("weights: {name} out of range"))?;
             let f16 = match dtype {
                 "F32" => false,
                 "F16" => true,
                 other => bail!("weights: {name} has dtype {other}"),
             };
-            let size = if f16 { 2 } else { 4 };
-            ensure!(raw.len() == size * shape.iter().product::<usize>(), "weights: {name} size mismatch");
+            let size = if f16 { 2usize } else { 4usize };
+            let elems = shape
+                .iter()
+                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                .ok_or_else(|| anyhow!("weights: {name} shape overflow"))?;
+            let expected_bytes = elems
+                .checked_mul(size)
+                .ok_or_else(|| anyhow!("weights: {name} size overflow"))?;
+            ensure!(raw.len() == expected_bytes, "weights: {name} size mismatch");
             out.insert(name, (shape, f16, raw));
         }
         Ok(Self(out))
     }
 
     fn take(&mut self, name: &str) -> Result<(Vec<usize>, Vec<f32>)> {
-        let (shape, f16, raw) = self.0.remove(name).with_context(|| format!("weights: {name} missing"))?;
+        let (shape, f16, raw) = self
+            .0
+            .remove(name)
+            .with_context(|| format!("weights: {name} missing"))?;
         let values = if f16 {
-            raw.as_chunks::<2>().0.iter().map(|&b| f16_to_f32(u16::from_le_bytes(b))).collect()
+            raw.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&b| f16_to_f32(u16::from_le_bytes(b)))
+                .collect()
         } else {
-            raw.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect()
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&b| f32::from_le_bytes(b))
+                .collect()
         };
         Ok((shape, values))
     }
 
     /// A matrix as [`Half`]: the file's own bytes when they are F16.
     fn take_half(&mut self, name: &str) -> Result<(Vec<usize>, Half)> {
-        let (shape, f16, raw) = self.0.remove(name).with_context(|| format!("weights: {name} missing"))?;
+        let (shape, f16, raw) = self
+            .0
+            .remove(name)
+            .with_context(|| format!("weights: {name} missing"))?;
         if f16 {
             return Ok((shape, Half::Borrowed(raw)));
         }
-        let values: Vec<f32> = raw.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
+        let values: Vec<f32> = raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&b| f32::from_le_bytes(b))
+            .collect();
         Ok((shape, Half::from_f32(&values)))
     }
 
@@ -198,19 +245,28 @@ impl Tensors {
 
     fn conv(&mut self, prefix: &str) -> Result<Conv> {
         let (shape, w) = self.take(&format!("{prefix}.w"))?;
-        let [cout, cin, kf, kt] = shape[..] else { bail!("weights: {prefix}.w is not 4-d") };
+        let [cout, cin, kf, kt] = shape[..] else {
+            bail!("weights: {prefix}.w is not 4-d")
+        };
         ensure!(kt == 3, "weights: {prefix}.w kernel width {kt}");
         let mut reordered = vec![0.0; kf * 3 * cin * cout];
         for o in 0..cout {
             for i in 0..cin {
                 for j in 0..kf {
                     for dt in 0..3 {
-                        reordered[((j * 3 + dt) * cin + i) * cout + o] = w[((o * cin + i) * kf + j) * 3 + dt];
+                        reordered[((j * 3 + dt) * cin + i) * cout + o] =
+                            w[((o * cin + i) * kf + j) * 3 + dt];
                     }
                 }
             }
         }
-        Ok(Conv { w: Half::from_f32(&reordered), b: self.vec(&format!("{prefix}.b"))?, cin, cout, kf })
+        Ok(Conv {
+            w: Half::from_f32(&reordered),
+            b: self.vec(&format!("{prefix}.b"))?,
+            cin,
+            cout,
+            kf,
+        })
     }
 }
 
@@ -229,7 +285,10 @@ impl BeatThis {
     pub fn from_safetensors(bytes: &'static [u8]) -> Result<Self> {
         let mut t = Tensors::parse(bytes)?;
         let in_scale = t.vec("stem.in_scale")?;
-        ensure!(in_scale.len() == N_MELS, "weights: expected {N_MELS} mel bins");
+        ensure!(
+            in_scale.len() == N_MELS,
+            "weights: expected {N_MELS} mel bins"
+        );
         let in_shift = t.vec("stem.in_shift")?;
         let stem = t.conv("stem.conv")?;
         let mut blocks = Vec::new();
@@ -248,7 +307,10 @@ impl BeatThis {
         let mut layers = Vec::new();
         while t.0.contains_key(&format!("layer{}.attn.qkv", layers.len())) {
             let n = layers.len();
-            layers.push((t.attention(&format!("layer{n}.attn"))?, t.feed_forward(&format!("layer{n}.ff"))?));
+            layers.push((
+                t.attention(&format!("layer{n}.attn"))?,
+                t.feed_forward(&format!("layer{n}.ff"))?,
+            ));
         }
         ensure!(!layers.is_empty(), "weights: no transformer layers");
         let mut freqs = [0.0; HEAD_DIM / 2];
@@ -280,7 +342,14 @@ impl BeatThis {
     /// Run the chunk that starts at frame `start` (of [`chunk_starts`]) and
     /// write its logits, without the borders, into `beat` and `down`
     /// (`split_predict_aggregate`). `mel` is the whole piece, `(frames, 128)`.
-    pub fn predict_chunk(&self, ws: &mut Workspace, mel: &[f32], start: i64, beat: &mut [f32], down: &mut [f32]) {
+    pub fn predict_chunk(
+        &self,
+        ws: &mut Workspace,
+        mel: &[f32],
+        start: i64,
+        beat: &mut [f32],
+        down: &mut [f32],
+    ) {
         for step in 0..self.chunk_steps() {
             self.chunk_step(ws, mel, start, step, beat, down);
         }
@@ -289,10 +358,27 @@ impl BeatThis {
     /// Step `step` of [`BeatThis::predict_chunk`] (the steps run in order; a
     /// caller can yield between them: the longest is a time-directed
     /// attention, about a tenth of a chunk).
-    pub fn chunk_step(&self, ws: &mut Workspace, mel: &[f32], start: i64, step: usize, beat: &mut [f32], down: &mut [f32]) {
+    pub fn chunk_step(
+        &self,
+        ws: &mut Workspace,
+        mel: &[f32],
+        start: i64,
+        step: usize,
+        beat: &mut [f32],
+        down: &mut [f32],
+    ) {
         let len = mel.len() / N_MELS;
         let blocks = self.blocks.len();
-        let Workspace { a, b, cols, scratch, h, t, freqs, channels } = ws;
+        let Workspace {
+            a,
+            b,
+            cols,
+            scratch,
+            h,
+            t,
+            freqs,
+            channels,
+        } = ws;
         if step == 0 {
             // the chunk, zero-padded at the piece's edges; BatchNorm1d over
             // the mel bins; (freq, time, 1); the stem
@@ -307,7 +393,8 @@ impl BeatThis {
             for frame in from..to {
                 let at = frame - from + left;
                 for f in 0..N_MELS {
-                    input[f * *t + at] = mel[frame * N_MELS + f] * self.in_scale[f] + self.in_shift[f];
+                    input[f * *t + at] =
+                        mel[frame * N_MELS + f] * self.in_scale[f] + self.in_shift[f];
                 }
             }
             for at in (0..left).chain(left + to - from..*t) {
@@ -342,14 +429,16 @@ impl BeatThis {
                     b.resize(g * f_n * c_n, 0.0);
                     for i in 0..g {
                         for f in 0..f_n {
-                            b[(i * f_n + f) * c_n..][..c_n].copy_from_slice(&a[(f * t + t0 + i) * c_n..][..c_n]);
+                            b[(i * f_n + f) * c_n..][..c_n]
+                                .copy_from_slice(&a[(f * t + t0 + i) * c_n..][..c_n]);
                         }
                     }
                     block.attn_f.apply(b, g, f_n, &self.freqs, scratch);
                     block.ff_f.apply(b, g * f_n, scratch);
                     for i in 0..g {
                         for f in 0..f_n {
-                            a[(f * t + t0 + i) * c_n..][..c_n].copy_from_slice(&b[(i * f_n + f) * c_n..][..c_n]);
+                            a[(f * t + t0 + i) * c_n..][..c_n]
+                                .copy_from_slice(&b[(i * f_n + f) * c_n..][..c_n]);
                         }
                     }
                     t0 += g;
@@ -394,7 +483,15 @@ impl BeatThis {
                         }
                     }
                 }
-                linear_into(b, g, features, w, self.dim, Some(&self.linear_b), &mut scratch.inner);
+                linear_into(
+                    b,
+                    g,
+                    features,
+                    w,
+                    self.dim,
+                    Some(&self.linear_b),
+                    &mut scratch.inner,
+                );
                 h.extend_from_slice(&scratch.inner);
                 t0 += g;
             }
@@ -408,7 +505,15 @@ impl BeatThis {
         }
         // the head; SumHead: beat = beat + downbeat
         rms_norm_rows(h, self.dim, &self.norm);
-        linear_into(h, t, self.dim, self.head_w.load(&mut scratch.w1), 2, Some(&self.head_b), b);
+        linear_into(
+            h,
+            t,
+            self.dim,
+            self.head_w.load(&mut scratch.w1),
+            2,
+            Some(&self.head_b),
+            b,
+        );
         for i in BORDER..t.saturating_sub(BORDER) {
             let at = start + i as i64;
             if at >= 0 && (at as usize) < len {
@@ -445,7 +550,15 @@ const CONV_FRAMES: usize = 256;
 impl Conv {
     /// Output row `fo` (`(t, cout)`, GELU applied) of `x (freqs, t, cin)`
     /// into `out`; `w` is the widened weight matrix.
-    fn row(&self, x: &[f32], t: usize, fo: usize, w: &[f32], cols: &mut Vec<f32>, out: &mut Vec<f32>) {
+    fn row(
+        &self,
+        x: &[f32],
+        t: usize,
+        fo: usize,
+        w: &[f32],
+        cols: &mut Vec<f32>,
+        out: &mut Vec<f32>,
+    ) {
         let k = self.kf * 3 * self.cin;
         out.clear();
         for _ in 0..t {
@@ -465,8 +578,9 @@ impl Conv {
                     for dt in 0..3 {
                         let src_t = frame as isize + dt as isize - 1;
                         if src_t >= 0 && src_t < t as isize {
-                            row[(j * 3 + dt) * self.cin..][..self.cin]
-                                .copy_from_slice(&x[(f * t + src_t as usize) * self.cin..][..self.cin]);
+                            row[(j * 3 + dt) * self.cin..][..self.cin].copy_from_slice(
+                                &x[(f * t + src_t as usize) * self.cin..][..self.cin],
+                            );
                         }
                     }
                 }
@@ -475,10 +589,20 @@ impl Conv {
             // SAFETY: the dimensions and strides describe `cols`, `w` and `dst`.
             unsafe {
                 matrixmultiply::sgemm(
-                    n, k, self.cout, 1.0,
-                    cols.as_ptr(), k as isize, 1,
-                    w.as_ptr(), self.cout as isize, 1,
-                    1.0, dst.as_mut_ptr(), self.cout as isize, 1,
+                    n,
+                    k,
+                    self.cout,
+                    1.0,
+                    cols.as_ptr(),
+                    k as isize,
+                    1,
+                    w.as_ptr(),
+                    self.cout as isize,
+                    1,
+                    1.0,
+                    dst.as_mut_ptr(),
+                    self.cout as isize,
+                    1,
                 );
             }
             t0 += n;
@@ -514,7 +638,14 @@ const QUERY_BLOCK: usize = 64;
 
 impl Attention {
     /// `x` is `(batch, seq, dim)`; `x += attention(x)` per sequence.
-    fn apply(&self, x: &mut [f32], batch: usize, seq: usize, freqs: &[f32; HEAD_DIM / 2], s: &mut Scratch) {
+    fn apply(
+        &self,
+        x: &mut [f32],
+        batch: usize,
+        seq: usize,
+        freqs: &[f32; HEAD_DIM / 2],
+        s: &mut Scratch,
+    ) {
         let (cos, sin) = rotary_tables(seq, freqs);
         self.qkv.load(&mut s.w1);
         self.gates_w.load(&mut s.w2);
@@ -529,14 +660,30 @@ impl Attention {
         }
     }
 
-    fn apply_group(&self, x: &mut [f32], batch: usize, seq: usize, cos: &[f32], sin: &[f32], s: &mut Scratch) {
+    fn apply_group(
+        &self,
+        x: &mut [f32],
+        batch: usize,
+        seq: usize,
+        cos: &[f32],
+        sin: &[f32],
+        s: &mut Scratch,
+    ) {
         let rows = batch * seq;
         let dim = self.dim;
         let inner = self.heads * HEAD_DIM;
         s.norm.clear();
         s.norm.extend_from_slice(&x[..rows * dim]);
         rms_norm_rows(&mut s.norm, dim, &self.norm);
-        linear_into(&s.norm, rows, dim, &s.w2, self.heads, Some(&self.gates_b), &mut s.gates);
+        linear_into(
+            &s.norm,
+            rows,
+            dim,
+            &s.w2,
+            self.heads,
+            Some(&self.gates_b),
+            &mut s.gates,
+        );
         for g in s.gates.iter_mut() {
             *g = 1.0 / (1.0 + (-*g).exp());
         }
@@ -556,17 +703,30 @@ impl Attention {
                 // the destination a (rows, 32) view with row stride `stride`.
                 unsafe {
                     matrixmultiply::sgemm(
-                        rows, dim, HEAD_DIM, 1.0,
-                        s.norm.as_ptr(), dim as isize, 1,
-                        w.as_ptr(), 1, dim as isize,
-                        0.0, s.qkv[offset..].as_mut_ptr(), stride as isize, 1,
+                        rows,
+                        dim,
+                        HEAD_DIM,
+                        1.0,
+                        s.norm.as_ptr(),
+                        dim as isize,
+                        1,
+                        w.as_ptr(),
+                        1,
+                        dim as isize,
+                        0.0,
+                        s.qkv[offset..].as_mut_ptr(),
+                        stride as isize,
+                        1,
                     );
                 }
             }
             // rotary position embedding on q and k (position = index in the sequence)
             for (r, row) in s.qkv.chunks_exact_mut(stride).enumerate() {
                 let pos = r % seq;
-                let (cos, sin) = (&cos[pos * HEAD_DIM / 2..][..HEAD_DIM / 2], &sin[pos * HEAD_DIM / 2..][..HEAD_DIM / 2]);
+                let (cos, sin) = (
+                    &cos[pos * HEAD_DIM / 2..][..HEAD_DIM / 2],
+                    &sin[pos * HEAD_DIM / 2..][..HEAD_DIM / 2],
+                );
                 for head in row[..2 * HEAD_DIM].as_chunks_mut::<HEAD_DIM>().0 {
                     for k in 0..HEAD_DIM / 2 {
                         let (a, b) = (head[2 * k], head[2 * k + 1]);
@@ -589,26 +749,48 @@ impl Attention {
                     // (nq, seq); out a (nq, 32) view with row stride `inner`.
                     unsafe {
                         matrixmultiply::sgemm(
-                            nq, HEAD_DIM, seq, scale,
-                            q, stride as isize, 1,
-                            k, 1, stride as isize,
-                            0.0, scores.as_mut_ptr(), seq as isize, 1,
+                            nq,
+                            HEAD_DIM,
+                            seq,
+                            scale,
+                            q,
+                            stride as isize,
+                            1,
+                            k,
+                            1,
+                            stride as isize,
+                            0.0,
+                            scores.as_mut_ptr(),
+                            seq as isize,
+                            1,
                         );
                     }
                     s.sums.clear();
-                    s.sums.extend(scores.chunks_exact_mut(seq).map(softmax_unnormalised));
+                    s.sums
+                        .extend(scores.chunks_exact_mut(seq).map(softmax_unnormalised));
                     let out = s.heads_out[(base + q0) * inner + h * HEAD_DIM..].as_mut_ptr();
                     // SAFETY: as above.
                     unsafe {
                         matrixmultiply::sgemm(
-                            nq, seq, HEAD_DIM, 1.0,
-                            scores.as_ptr(), seq as isize, 1,
-                            v, stride as isize, 1,
-                            0.0, out, inner as isize, 1,
+                            nq,
+                            seq,
+                            HEAD_DIM,
+                            1.0,
+                            scores.as_ptr(),
+                            seq as isize,
+                            1,
+                            v,
+                            stride as isize,
+                            1,
+                            0.0,
+                            out,
+                            inner as isize,
+                            1,
                         );
                     }
                     for (i, &sum) in s.sums.iter().enumerate() {
-                        let row = &mut s.heads_out[(base + q0 + i) * inner + h * HEAD_DIM..][..HEAD_DIM];
+                        let row =
+                            &mut s.heads_out[(base + q0 + i) * inner + h * HEAD_DIM..][..HEAD_DIM];
                         let inv = 1.0 / sum;
                         row.iter_mut().for_each(|v| *v *= inv);
                     }
@@ -616,7 +798,11 @@ impl Attention {
                 }
             }
         }
-        for (row, gates) in s.heads_out.chunks_exact_mut(inner).zip(s.gates.chunks_exact(self.heads)) {
+        for (row, gates) in s
+            .heads_out
+            .chunks_exact_mut(inner)
+            .zip(s.gates.chunks_exact(self.heads))
+        {
             for (head, &g) in row.as_chunks_mut::<HEAD_DIM>().0.iter_mut().zip(gates) {
                 head.iter_mut().for_each(|v| *v *= g);
             }
@@ -625,10 +811,20 @@ impl Attention {
         // SAFETY: heads_out is (rows, inner), out (dim, inner), x (rows, dim).
         unsafe {
             matrixmultiply::sgemm(
-                rows, inner, dim, 1.0,
-                s.heads_out.as_ptr(), inner as isize, 1,
-                s.w3.as_ptr(), 1, inner as isize,
-                1.0, x.as_mut_ptr(), dim as isize, 1,
+                rows,
+                inner,
+                dim,
+                1.0,
+                s.heads_out.as_ptr(),
+                inner as isize,
+                1,
+                s.w3.as_ptr(),
+                1,
+                inner as isize,
+                1.0,
+                x.as_mut_ptr(),
+                dim as isize,
+                1,
             );
         }
     }
@@ -648,7 +844,15 @@ impl FeedForward {
         s.norm.clear();
         s.norm.extend_from_slice(&x[..rows * self.dim]);
         rms_norm_rows(&mut s.norm, self.dim, &self.norm);
-        linear_into(&s.norm, rows, self.dim, &s.w1, self.inner, Some(&self.b1), &mut s.inner);
+        linear_into(
+            &s.norm,
+            rows,
+            self.dim,
+            &s.w1,
+            self.inner,
+            Some(&self.b1),
+            &mut s.inner,
+        );
         gelu(&mut s.inner);
         for row in x.chunks_exact_mut(self.dim).take(rows) {
             for (v, b) in row.iter_mut().zip(&self.b2) {
@@ -658,10 +862,20 @@ impl FeedForward {
         // SAFETY: inner is (rows, inner), w2 (dim, inner), x (rows, dim).
         unsafe {
             matrixmultiply::sgemm(
-                rows, self.inner, self.dim, 1.0,
-                s.inner.as_ptr(), self.inner as isize, 1,
-                s.w2.as_ptr(), 1, self.inner as isize,
-                1.0, x.as_mut_ptr(), self.dim as isize, 1,
+                rows,
+                self.inner,
+                self.dim,
+                1.0,
+                s.inner.as_ptr(),
+                self.inner as isize,
+                1,
+                s.w2.as_ptr(),
+                1,
+                self.inner as isize,
+                1.0,
+                x.as_mut_ptr(),
+                self.dim as isize,
+                1,
             );
         }
     }
@@ -681,7 +895,15 @@ fn rotary_tables(seq: usize, freqs: &[f32; HEAD_DIM / 2]) -> (Vec<f32>, Vec<f32>
 }
 
 /// `x (rows, k) · wᵀ (w: (n, k)) + bias` → `out (rows, n)`.
-fn linear_into(x: &[f32], rows: usize, k: usize, w: &[f32], n: usize, bias: Option<&[f32]>, out: &mut Vec<f32>) {
+fn linear_into(
+    x: &[f32],
+    rows: usize,
+    k: usize,
+    w: &[f32],
+    n: usize,
+    bias: Option<&[f32]>,
+    out: &mut Vec<f32>,
+) {
     out.clear();
     match bias {
         Some(bias) => {
@@ -694,10 +916,20 @@ fn linear_into(x: &[f32], rows: usize, k: usize, w: &[f32], n: usize, bias: Opti
     // SAFETY: x is (rows, k), w (n, k) read transposed, out (rows, n).
     unsafe {
         matrixmultiply::sgemm(
-            rows, k, n, 1.0,
-            x.as_ptr(), k as isize, 1,
-            w.as_ptr(), 1, k as isize,
-            1.0, out.as_mut_ptr(), n as isize, 1,
+            rows,
+            k,
+            n,
+            1.0,
+            x.as_ptr(),
+            k as isize,
+            1,
+            w.as_ptr(),
+            1,
+            k as isize,
+            1.0,
+            out.as_mut_ptr(),
+            n as isize,
+            1,
         );
     }
 }
@@ -739,7 +971,8 @@ fn erf(x: f32) -> f32 {
     let a = x.abs();
     let t = 1.0 / (1.0 + 0.327_591_1 * a);
     let y = 1.0
-        - t * (0.254_829_6 + t * (-0.284_496_74 + t * (1.421_413_8 + t * (-1.453_152_1 + t * 1.061_405_4))))
+        - t * (0.254_829_6
+            + t * (-0.284_496_74 + t * (1.421_413_8 + t * (-1.453_152_1 + t * 1.061_405_4))))
             * fast_exp(-a * a);
     y.copysign(x)
 }
@@ -754,7 +987,10 @@ fn softmax_unnormalised(row: &mut [f32]) -> f32 {
             lanes[i] = if c[i] > lanes[i] { c[i] } else { lanes[i] };
         }
     }
-    let max = rest.iter().chain(&lanes).fold(f32::NEG_INFINITY, |m, &v| if v > m { v } else { m });
+    let max = rest
+        .iter()
+        .chain(&lanes)
+        .fold(f32::NEG_INFINITY, |m, &v| if v > m { v } else { m });
     let mut acc = [0.0f32; 8];
     let (chunks, rest) = row.as_chunks_mut::<8>();
     for c in chunks {
@@ -781,7 +1017,9 @@ fn fast_exp(x: f32) -> f32 {
     let p = 1.0
         + r * (1.0
             + r * (0.5
-                + r * (0.166_666_67 + r * (0.041_666_668 + r * (0.008_333_452 + r * (0.001_388_949_4 + r * 0.000_198_527_62))))));
+                + r * (0.166_666_67
+                    + r * (0.041_666_668
+                        + r * (0.008_333_452 + r * (0.001_388_949_4 + r * 0.000_198_527_62))))));
     p * f32::from_bits(((n as i32 + 127) as u32) << 23)
 }
 
@@ -802,7 +1040,13 @@ impl Half {
     fn load<'a>(&self, out: &'a mut Vec<f32>) -> &'a [f32] {
         out.clear();
         match self {
-            Self::Borrowed(bytes) => out.extend(bytes.as_chunks::<2>().0.iter().map(|&b| f16_to_f32(u16::from_le_bytes(b)))),
+            Self::Borrowed(bytes) => out.extend(
+                bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&b| f16_to_f32(u16::from_le_bytes(b))),
+            ),
             Self::Owned(values) => out.extend(values.iter().map(|&h| f16_to_f32(h))),
         }
         out

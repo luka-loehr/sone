@@ -44,7 +44,10 @@ fn time_block(out: &mut Shapes, p: &str, dim: usize, inner: usize, kernel: usize
 }
 
 fn count(shapes: &Shapes) -> usize {
-    shapes.iter().map(|(_, s)| s.iter().product::<usize>()).sum()
+    shapes
+        .iter()
+        .map(|(_, s)| s.iter().product::<usize>())
+        .sum()
 }
 
 // ---------------------------------------------------------------- Stems
@@ -172,13 +175,28 @@ impl CochleaConfig {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(self.kernel % 2 == 1, "stems: kernel must be odd");
-        anyhow::ensure!(self.dilations.len() == self.blocks, "stems: one dilation per block");
-        anyhow::ensure!(self.dim % self.heads == 0, "stems: dim must divide into heads");
-        anyhow::ensure!(!self.bands.is_empty() && self.bands[0][0] == 0, "stems: bands must start at bin 0");
+        anyhow::ensure!(
+            self.dilations.len() == self.blocks,
+            "stems: one dilation per block"
+        );
+        anyhow::ensure!(
+            self.dim.is_multiple_of(self.heads),
+            "stems: dim must divide into heads"
+        );
+        anyhow::ensure!(
+            !self.bands.is_empty() && self.bands[0][0] == 0,
+            "stems: bands must start at bin 0"
+        );
         for w in self.bands.windows(2) {
-            anyhow::ensure!(w[0][1] == w[1][0] && w[0][0] < w[0][1], "stems: bands must be contiguous");
+            anyhow::ensure!(
+                w[0][1] == w[1][0] && w[0][0] < w[0][1],
+                "stems: bands must be contiguous"
+            );
         }
-        anyhow::ensure!(self.bands.last().unwrap()[1] == self.bins(), "stems: bands must end at the last bin");
+        anyhow::ensure!(
+            self.bands.last().unwrap()[1] == self.bins(),
+            "stems: bands must end at the last bin"
+        );
         Ok(())
     }
 
@@ -205,7 +223,12 @@ impl CochleaConfig {
         for &stem in self.stem_names() {
             for b in 0..k {
                 linear(&mut s, &format!("mask.{stem}.{b}.l1"), self.mask_hidden, d);
-                linear(&mut s, &format!("mask.{stem}.{b}.l2"), 4 * self.width(b), self.mask_hidden);
+                linear(
+                    &mut s,
+                    &format!("mask.{stem}.{b}.l2"),
+                    4 * self.width(b),
+                    self.mask_hidden,
+                );
             }
         }
         s
@@ -217,7 +240,12 @@ impl CochleaConfig {
 
     /// Multiply-adds of the network per STFT frame (the transforms not included).
     pub fn macs_per_frame(&self) -> u64 {
-        let (d, k, ff, m) = (self.dim as u64, self.bands.len() as u64, self.ff() as u64, self.mask_hidden as u64);
+        let (d, k, ff, m) = (
+            self.dim as u64,
+            self.bands.len() as u64,
+            self.ff() as u64,
+            self.mask_hidden as u64,
+        );
         let bins4 = 4 * self.bins() as u64;
         let split = bins4 * d;
         let head_dim = d / self.heads as u64;
@@ -225,7 +253,11 @@ impl CochleaConfig {
         // qkv, scores and weighted sum over k bands, output projection
         let band = k * (3 * d * d + d * d) + self.heads as u64 * 2 * k * k * head_dim;
         let ffn = k * 2 * d * ff;
-        let t_attn = if self.time_attn { k * (3 * d * d + d * d) } else { 0 };
+        let t_attn = if self.time_attn {
+            k * (3 * d * d + d * d)
+        } else {
+            0
+        };
         let n_stems = self.stem_names().len() as u64;
         let masks = n_stems * (k * d * m + m * bins4);
         split + self.blocks as u64 * (time + t_attn + band + ffn) + masks
@@ -249,7 +281,14 @@ impl CochleaConfig {
 pub fn studio_bands(n_fft: usize) -> Vec<[usize; 2]> {
     let bins = n_fft / 2 + 1;
     let scale = n_fft as f64 / 4096.0;
-    let table = [(16, 2), (96, 4), (384, 12), (1024, 64), (1536, 512), (bins, 513)];
+    let table = [
+        (16, 2),
+        (96, 4),
+        (384, 12),
+        (1024, 64),
+        (1536, 512),
+        (bins, 513),
+    ];
     let mut out: Vec<[usize; 2]> = Vec::new();
     let mut at = 0;
     for (end, width) in table {
@@ -277,7 +316,14 @@ pub fn studio_bands(n_fft: usize) -> Vec<[usize; 2]> {
 pub fn ultra_bands(n_fft: usize) -> Vec<[usize; 2]> {
     let bins = n_fft / 2 + 1;
     let scale = n_fft as f64 / 4096.0;
-    let table = [(48, 2), (192, 4), (384, 16), (896, 64), (1408, 256), (bins, 641)];
+    let table = [
+        (48, 2),
+        (192, 4),
+        (384, 16),
+        (896, 64),
+        (1408, 256),
+        (bins, 641),
+    ];
     let mut out: Vec<[usize; 2]> = Vec::new();
     let mut at = 0;
     for (end, width) in table {
@@ -329,12 +375,14 @@ pub fn default_bands(n_fft: usize) -> Vec<[usize; 2]> {
 // ---------------------------------------------------------------- Ear
 
 /// Frame heads of the Ear, in output order.
-pub const TYMPANUM_FRAME_HEADS: [&str; 5] = ["beat", "downbeat", "voice", "line_end", "phrase_start"];
+pub const TYMPANUM_FRAME_HEADS: [&str; 5] =
+    ["beat", "downbeat", "voice", "line_end", "phrase_start"];
 
 /// The 24 keys: index = pitch class (C = 0) + 12 for minor.
 pub const KEYS: [&str; 24] = [
-    "C major", "C# major", "D major", "D# major", "E major", "F major", "F# major", "G major", "G# major", "A major", "A# major", "B major",
-    "C minor", "C# minor", "D minor", "D# minor", "E minor", "F minor", "F# minor", "G minor", "G# minor", "A minor", "A# minor", "B minor",
+    "C major", "C# major", "D major", "D# major", "E major", "F major", "F# major", "G major",
+    "G# major", "A major", "A# major", "B major", "C minor", "C# minor", "D minor", "D# minor",
+    "E minor", "F minor", "F# minor", "G minor", "G# minor", "A minor", "A# minor", "B minor",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -447,11 +495,31 @@ pub const RECIPES: usize = 4;
 
 impl BeatConfig {
     pub fn cortex() -> Self {
-        Self { kind: BeatKind::Cortex, a_len: 80, b_len: 128, features: 24, lanes: 8, dim: 128, layers: 6, heads: 4, ff: 512 }
+        Self {
+            kind: BeatKind::Cortex,
+            a_len: 80,
+            b_len: 128,
+            features: 24,
+            lanes: 8,
+            dim: 128,
+            layers: 6,
+            heads: 4,
+            ff: 512,
+        }
     }
 
     pub fn cingulate() -> Self {
-        Self { kind: BeatKind::Cingulate, a_len: 80, b_len: 128, features: 24, lanes: 8, dim: 96, layers: 4, heads: 4, ff: 384 }
+        Self {
+            kind: BeatKind::Cingulate,
+            a_len: 80,
+            b_len: 128,
+            features: 24,
+            lanes: 8,
+            dim: 96,
+            layers: 4,
+            heads: 4,
+            ff: 384,
+        }
     }
 
     /// Width of an A token's input.
@@ -480,14 +548,15 @@ impl BeatConfig {
 
     pub fn tensor_shapes(&self) -> Shapes {
         let d = self.dim;
-        let mut s = Shapes::new();
         // input standardisation, fitted on the training data, not trained
-        s.push(("input.a_mean".into(), vec![self.a_features()]));
-        s.push(("input.a_std".into(), vec![self.a_features()]));
-        s.push(("input.b_mean".into(), vec![self.features]));
-        s.push(("input.b_std".into(), vec![self.features]));
-        s.push(("input.g_mean".into(), vec![self.globals()]));
-        s.push(("input.g_std".into(), vec![self.globals()]));
+        let mut s: Shapes = vec![
+            ("input.a_mean".into(), vec![self.a_features()]),
+            ("input.a_std".into(), vec![self.a_features()]),
+            ("input.b_mean".into(), vec![self.features]),
+            ("input.b_std".into(), vec![self.features]),
+            ("input.g_mean".into(), vec![self.globals()]),
+            ("input.g_std".into(), vec![self.globals()]),
+        ];
         linear(&mut s, "embed_a", d, self.a_features());
         linear(&mut s, "embed_b", d, self.features);
         linear(&mut s, "embed_g", d, self.globals());

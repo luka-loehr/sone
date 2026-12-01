@@ -4,15 +4,15 @@
 
 use std::time::Instant;
 
-use burn::backend::wgpu::WgpuDevice;
 use burn::backend::autodiff::checkpoint::strategy::BalancedCheckpointing;
+use burn::backend::wgpu::WgpuDevice;
 use burn::backend::{Autodiff, NdArray, Wgpu};
 use burn::optim::{AdamWConfig, GradientsParams, Optimizer};
 use burn::prelude::*;
 use burn::tensor::backend::AutodiffBackend;
 use sone_infer::CochleaConfig;
 use sone_infer::random::Rng;
-use sone_models::{Stft, CochleaNet};
+use sone_models::{CochleaNet, Stft};
 use sone_train::losses::{CochleaLossConfig, cochlea_loss};
 
 fn bench<B: AutodiffBackend>(device: B::Device, size: &str, batch: usize, seconds: f64) {
@@ -21,8 +21,19 @@ fn bench<B: AutodiffBackend>(device: B::Device, size: &str, batch: usize, second
     let mut model = CochleaNet::<B>::new(&c, 1, &device);
     let mut optim = AdamWConfig::new().init::<B, CochleaNet<B>>();
     let stft = Stft::<B>::new(c.n_fft, c.hop, &device);
-    let mr: Vec<Stft<B>> = [512, 1024, 2048].iter().map(|&n| Stft::new(n, n / 4, &device)).collect();
-    let lc = CochleaLossConfig { spec_l1: 1.0, wave_l1: 1.0, multires: 1.0, multires_ffts: vec![512, 1024, 2048], leak: 1.0, leak_voice_weight: 4.0, silent_db: -30.0 };
+    let mr: Vec<Stft<B>> = [512, 1024, 2048]
+        .iter()
+        .map(|&n| Stft::new(n, n / 4, &device))
+        .collect();
+    let lc = CochleaLossConfig {
+        spec_l1: 1.0,
+        wave_l1: 1.0,
+        multires: 1.0,
+        multires_ffts: vec![512, 1024, 2048],
+        leak: 1.0,
+        leak_voice_weight: 4.0,
+        silent_db: -30.0,
+    };
     let mut rng = Rng::new(3);
     let stems: Vec<f32> = (0..batch * 4 * 2 * len).map(|_| rng.sym(0.2)).collect();
     let mut mix = vec![0.0f32; batch * 2 * len];
@@ -35,8 +46,10 @@ fn bench<B: AutodiffBackend>(device: B::Device, size: &str, batch: usize, second
     }
     let sync = |t: Tensor<B, 1>| t.into_scalar();
     for step in 0..8 {
-        let mixt = Tensor::<B, 3>::from_data(TensorData::new(mix.clone(), [batch, 2, len]), &device);
-        let tgt = Tensor::<B, 4>::from_data(TensorData::new(stems.clone(), [batch, 4, 2, len]), &device);
+        let mixt =
+            Tensor::<B, 3>::from_data(TensorData::new(mix.clone(), [batch, 2, len]), &device);
+        let tgt =
+            Tensor::<B, 4>::from_data(TensorData::new(stems.clone(), [batch, 4, 2, len]), &device);
         let t0 = Instant::now();
         let out = model.forward(&stft, mixt);
         let _ = sync(out.wave.clone().sum().reshape([1]));
@@ -67,7 +80,12 @@ fn main() {
     let batch = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(4);
     let seconds = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(2.0);
     match args.first().map(String::as_str) {
-        Some("wgpu-ckpt") => bench::<Autodiff<Wgpu, BalancedCheckpointing>>(WgpuDevice::default(), size, batch, seconds),
+        Some("wgpu-ckpt") => bench::<Autodiff<Wgpu, BalancedCheckpointing>>(
+            WgpuDevice::default(),
+            size,
+            batch,
+            seconds,
+        ),
         Some("ndarray") => bench::<Autodiff<NdArray>>(Default::default(), size, batch, seconds),
         _ => bench::<Autodiff<Wgpu>>(WgpuDevice::default(), size, batch, seconds),
     }

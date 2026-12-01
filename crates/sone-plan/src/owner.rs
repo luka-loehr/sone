@@ -42,8 +42,17 @@ impl PairRules {
     /// The options with what the owner decided for the pair `a` → `b`.
     pub fn apply(&self, a: &str, b: &str, opt: PlanOptions) -> PlanOptions {
         let no_voice_over_beat = opt.no_voice_over_beat
-            || self.pairs.iter().any(|r| r.a == a && r.b == b && r.no_voice_over_beat)
-            || self.songs.iter().any(|r| r.id == b && r.no_voice_over_beat_as_b);
-        PlanOptions { no_voice_over_beat, ..opt }
+            || self
+                .pairs
+                .iter()
+                .any(|r| r.a == a && r.b == b && r.no_voice_over_beat)
+            || self
+                .songs
+                .iter()
+                .any(|r| r.id == b && r.no_voice_over_beat_as_b);
+        PlanOptions {
+            no_voice_over_beat,
+            ..opt
+        }
     }
 }
