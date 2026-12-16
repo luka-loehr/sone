@@ -58,7 +58,7 @@ Table~\ref{tab:e2e_budget} and Figure~\ref{fig:compute} compare CUDA training th
 \begin{figure*}[!tbp]
   \centering
   \includegraphics[width=\linewidth]{figures/gpu_scaling_and_cpu_budget.pdf}
-  \caption{Left: measured \op{Cochlea} CUDA training throughput ($6$\,s stereo chunks/s) on NVIDIA Ada L4 ($24$\,GB) and Blackwell RTX PRO 6000 (\op{G4}, $96$\,GB) GPUs. Right: single-threaded Intel Xeon CPU time per transition ($2 \times 24$\,s boundary separation plus master splicing) and amortised core load over a $180$\,s track across all four \sone{} tiers.}
+  \caption{Left: measured \op{Cochlea} CUDA training throughput ($6$\,s stereo chunks/s) on NVIDIA L4 ($24$\,GB) and NVIDIA RTX PRO 6000 Blackwell ($96$\,GB) GPUs. Right: single-threaded Intel Xeon CPU time per transition ($2 \times 24$\,s boundary separation plus master splicing) and amortised core load over a $180$\,s track across all four \sone{} tiers.}
   \label{fig:compute}
 \end{figure*}
 

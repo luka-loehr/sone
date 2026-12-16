@@ -248,8 +248,8 @@ def fig_gpu_and_cpu() -> None:
     gpus = [
         "L4 24GB\nUltra (29M)",
         "L4 24GB\nv1 (4.5M)",
-        "G4 96GB\nPro (20M)",
-        "G4 96GB\nv2-Base",
+        "RTX PRO 6000\nPro (20M)",
+        "RTX PRO 6000\nv2-Base",
     ]
     exs = [4.1, 9.2, 36.4, 44.8]
     bars = ax.bar(gpus, exs, color=["#7c3aed", "#64748b", "#1f4fd1", "#15803d"], width=0.50)
