@@ -2,6 +2,9 @@
 """Gemini compares several versions of one transition. compare10.py <rounds> <id>... → ranking.
 Each round sends all clips (cut to the transition, order shuffled, neutral labels) in one request."""
 import base64, json, os, random, subprocess, sys, tempfile, time, urllib.request, collections
+from pathlib import Path
+from judge_budget import MAX_OUTPUT, reserve, validate_runs
+
 MODEL = os.environ.get("JUDGE_MODEL", "gemini-3.8-flash")
 KEY = os.environ["GEMINI_API_KEY"]
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,20 +18,25 @@ Answer ONLY JSON: {{"versions": {{"<label>": {{"hears": "...", "defect": "...", 
 def cut(i):
     out = tempfile.mktemp(suffix=".mp3")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{CUT0:.2f}", "-t", str(LEN), "-i", f"{HERE}/out/{i}.m4a", "-ac", "2", "-ar", "44100", "-b:a", "128k", out], check=True)
-    return base64.b64encode(open(out, "rb").read()).decode()
+    return base64.b64encode(Path(out).read_bytes()).decode()
 def ask(parts):
-    body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3}}
+    body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3, "maxOutputTokens": MAX_OUTPUT}}
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={KEY}"
-    err = None
+    payload = json.dumps(body).encode()
     for k in range(3):
+        reserve(payload)
         try:
-            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+            req = urllib.request.Request(url, data=payload, headers={"content-type": "application/json"})
             with urllib.request.urlopen(req, timeout=300) as r:
                 return json.loads(json.load(r)["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception as e:
-            err = e; time.sleep(3 + 4 * k)
-    raise err
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 502, 503, 504) or k == 2:
+                raise
+            time.sleep(3 + 4 * k)
 rounds = int(sys.argv[1]); ids = sys.argv[2:]
+validate_runs(rounds)
+if not 2 <= len(ids) <= 10:
+    raise ValueError("Compare 2 to 10 clips")
 audio = {i: cut(i) for i in ids}
 score = collections.defaultdict(list); ranks = collections.defaultdict(list); notes = collections.defaultdict(list); tips = []
 for r in range(rounds):

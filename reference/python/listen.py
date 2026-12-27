@@ -4,6 +4,9 @@ listen.py <clip> <start_s> <one_s> <end_s> [runs=3] → JSON per run and a summa
 It is asked for concrete defects with time stamps, not for taste."""
 import base64, json, os, subprocess, sys, tempfile, time, urllib.request
 
+from pathlib import Path
+from judge_budget import MAX_OUTPUT, reserve, validate_runs
+
 MODEL = os.environ.get("JUDGE_MODEL", "gemini-3.8-flash")
 KEY = os.environ["GEMINI_API_KEY"]
 PROMPT = """You are an experienced club and radio DJ and mastering engineer. This clip is ONE transition between two songs, built the way a DJ with stem separation would do it.
@@ -30,25 +33,27 @@ def to_mp3(path):
 def ask(mp3, start, one, end):
     body = {
         "contents": [{"role": "user", "parts": [
-            {"inline_data": {"mime_type": "audio/mp3", "data": base64.b64encode(open(mp3, "rb").read()).decode()}},
+            {"inline_data": {"mime_type": "audio/mp3", "data": base64.b64encode(Path(mp3).read_bytes()).decode()}},
             {"text": PROMPT.format(start=start, one=one, end=end)},
         ]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3, "maxOutputTokens": MAX_OUTPUT},
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={KEY}"
-    err = None
+    payload = json.dumps(body).encode()
     for attempt in range(3):
+        reserve(payload)
         try:
-            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+            req = urllib.request.Request(url, data=payload, headers={"content-type": "application/json"})
             with urllib.request.urlopen(req, timeout=180) as r:
                 ans = json.load(r)
             return json.loads(ans["candidates"][0]["content"]["parts"][0]["text"])
-        except Exception as e:
-            err = e
-            time.sleep(2 + attempt * 3)
-    raise err
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 502, 503, 504) or attempt == 2:
+                raise
+            time.sleep(3 + 4 * attempt)
 
 def listen(path, start, one, end, runs=3):
+    validate_runs(runs)
     mp3 = to_mp3(path)
     try:
         res = [ask(mp3, start, one, end) for _ in range(runs)]
