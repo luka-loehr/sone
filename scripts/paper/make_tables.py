@@ -275,26 +275,26 @@ Organ & Dataset / Split & Domain \& Supervision & Resolution & Scale \\
 
 
 def write_hardware_table() -> None:
-    g4_base_p = EXPORTS_BASE / "cochlea_v2_base_results.json"
-    peak_vram_g4 = "81.7\\,GB"
-    g4_sps_base = "0.93\\,st/s ($44.8$\\,ex/s)"
-    if g4_base_p.exists():
-        hw = json.loads(g4_base_p.read_text()).get("hardware", {})
+    blackwell_base_p = EXPORTS_BASE / "cochlea_v2_base_results.json"
+    peak_vram_blackwell = "81.7\\,GB"
+    blackwell_sps_base = "0.93\\,st/s ($44.8$\\,ex/s)"
+    if blackwell_base_p.exists():
+        hw = json.loads(blackwell_base_p.read_text()).get("hardware", {})
         if hw.get("peak_vram_mb"):
-            peak_vram_g4 = f"{hw['peak_vram_mb'] / 1000.0:.1f}\\,GB"
+            peak_vram_blackwell = f"{hw['peak_vram_mb'] / 1000.0:.1f}\\,GB"
 
     pro_p = EXPORTS_PRO / "cochlea_pro_results.json"
-    g4_sps_pro = "1.14\\,st/s ($36.4$\\,ex/s)"
+    blackwell_sps_pro = "1.14\\,st/s ($36.4$\\,ex/s)"
     if pro_p.exists():
         tl = json.loads(pro_p.read_text()).get("train_log", [])
         if tl:
             sps = tl[-1]["steps_per_s"]
             bs = json.loads(pro_p.read_text()).get("hardware", {}).get("batch_size", 32)
-            g4_sps_pro = f"{sps:.2f}\\,st/s (${sps * bs:.1f}$\\,ex/s)"
+            blackwell_sps_pro = f"{sps:.2f}\\,st/s (${sps * bs:.1f}$\\,ex/s)"
 
     tex = rf"""\begin{{table*}}[t]
 \centering
-\caption{{Complete four-generation NVIDIA Tensor Core GPU inventory (Turing, Ampere, Ada Lovelace, Blackwell) and single-threaded CPU production host used across training, 2-stage \op{{BS-RoFormer-1297}} distillation, and inference benchmarking. CU: Google Colab Compute Units.}}
+\caption{{Complete four-generation NVIDIA Tensor Core GPU inventory (Turing, Ampere, Ada Lovelace, Blackwell) and single-threaded CPU production host used across training, 2-stage \op{{BS-RoFormer-1297}} distillation, and inference benchmarking.}}
 \label{{tab:hardware}}
 \footnotesize
 \setlength{{\tabcolsep}}{{3.7pt}}
@@ -302,8 +302,8 @@ def write_hardware_table() -> None:
 \toprule
 Role & Accelerator / Host & Arch \& Memory & Precision \& Software Stack & Workload & Throughput / Rate \\
 \midrule
-\op{{Cochlea-Pro}} + Stage-1 & NVIDIA RTX PRO 6000 Blackwell (\op{{G4}} \#1) & \op{{sm\_120}}, 96\,GB GDDR7 & BF16 + \op{{torch.compile}}, CUDA 13.0 & $551$-song distill + $20.1$\,M \op{{bs=32}} & {g4_sps_pro} ($11.40$\,CU/h) \\
-\op{{Cochlea-v2-Base}} + Stage-1 & NVIDIA RTX PRO 6000 Blackwell (\op{{G4}} \#2) & \op{{sm\_120}}, 96\,GB GDDR7 & BF16 + \op{{torch.compile}} ({peak_vram_g4} peak) & $550$-song distill + $11.6$\,M \op{{bs=48}} & {g4_sps_base} ($11.40$\,CU/h) \\
+\op{{Cochlea-Pro}} + Stage-1 & NVIDIA RTX PRO 6000 Blackwell (\#1) & \op{{sm\_120}}, 96\,GB GDDR7 & BF16 + \op{{torch.compile}}, CUDA 13.0 & $551$-song distill + $20.1$\,M \op{{bs=32}} & {blackwell_sps_pro} ($11.40$\,CU/h) \\
+\op{{Cochlea-v2-Base}} + Stage-1 & NVIDIA RTX PRO 6000 Blackwell (\#2) & \op{{sm\_120}}, 96\,GB GDDR7 & BF16 + \op{{torch.compile}} ({peak_vram_blackwell} peak) & $550$-song distill + $11.6$\,M \op{{bs=48}} & {blackwell_sps_base} ($11.40$\,CU/h) \\
 \op{{Cochlea-Ultra}} + RoFormer & NVIDIA L4 (\#1, 12 Xeon vCPU) & \op{{sm\_89}}, 24\,GB GDDR6 & BF16 FlashAttn + \op{{FloatMaskHead}} & $192$-song RoFormer-1297 + $29.2$\,M \op{{Ultra}} & $0.93$\,st/s ($1.93$\,CU/h) \\
 \op{{Cochlea-Pro v2}} + RoFormer & NVIDIA L4 (\#2, 12 Xeon vCPU) & \op{{sm\_89}}, 24\,GB GDDR6 & BF16 FlashAttn + warm-start ($7.84$\,dB) & $180$-song RoFormer-1297 + \op{{Pro v2}} & $1.10$\,st/s ($1.93$\,CU/h) \\
 CUDA scaling sweep & NVIDIA A100-SXM4-40GB & \op{{sm\_80}}, 40\,GB HBM2e & BF16 + TF32 + cuFFT & 4-organ batch/kernel scaling bench & $6.73$\,CU/h \\
